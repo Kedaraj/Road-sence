@@ -252,9 +252,9 @@ export function MapPage({ incidents: propIncidents, onSelectIncident, onResolve 
           <div style="font-size:11px;color:#4B5563;margin-top:4px;">📍 ${inc.location?.address || 'Belagavi'}</div>
           ${inc.description ? `<div style="font-size:11px;color:#6B7280;margin-top:4px;background:#F9FAFB;padding:4px 6px;border-radius:6px;">${inc.description}</div>` : ''}
           <div style="margin-top:8px;display:flex;gap:4px;">
-            <a href="https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving" target="_blank" rel="noopener noreferrer" style="flex:1;background:#2563EB;color:#fff;border:none;border-radius:6px;padding:6px;font-size:11px;font-weight:700;cursor:pointer;text-align:center;text-decoration:none;display:block;">
+            <button data-lat="${lat}" data-lng="${lng}" data-address="${String(inc.location?.address || inc.title || 'Incident').replace(/"/g, '&quot;')}" onclick="window.dispatchEvent(new CustomEvent('cc:navigate',{detail:{lat:Number(this.dataset.lat),lng:Number(this.dataset.lng),address:this.dataset.address}}))" style="flex:1;background:#2563EB;color:#fff;border:none;border-radius:6px;padding:6px;font-size:11px;font-weight:700;cursor:pointer;">
               🚗 GPS Navigate
-            </a>
+            </button>
           </div>
         </div>
       `);

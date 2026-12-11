@@ -6,6 +6,7 @@ import { CitizenSignInPage } from './components/auth/CitizenSignInPage';
 import { AuthoritySignUpPage } from './components/auth/AuthoritySignUpPage';
 import { CitizenSignUpPage } from './components/auth/CitizenSignUpPage';
 import { InstallPwaPrompt } from './components/InstallPwaPrompt';
+import { NavigationModal } from './components/NavigationModal';
 import { api } from '../api';
 
 // Role-based dashboards
@@ -150,6 +151,7 @@ export default function App() {
         )}
         {appState === 'main' && renderDashboard()}
       </div>
+      <NavigationModal />
       <Toaster position="top-center" richColors />
     </>
   );

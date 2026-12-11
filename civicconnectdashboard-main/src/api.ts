@@ -273,29 +273,22 @@ export function getWorkProgress(inc: any): number {
   return 0;
 }
 
-/** Synchronously open turn-by-turn directions in Google Maps (never delayed behind async geolocation so browsers never block it). */
+/** Open the built-in live turn-by-turn navigation modal (works in all browsers/PWAs/frames without Google X-Frame-Options blocks). */
 export function openDirections(
-  target?: { lat?: number | string | null; lng?: number | string | null; address?: string | null } | null
+  target?: { lat?: number | string | null; lng?: number | string | null; address?: string | null; title?: string | null } | null
 ): boolean {
   if (!target) return false;
   const lat = target.lat !== undefined && target.lat !== null && target.lat !== '' ? Number(target.lat) : NaN;
   const lng = target.lng !== undefined && target.lng !== null && target.lng !== '' ? Number(target.lng) : NaN;
+  const hasCoords = Number.isFinite(lat) && Number.isFinite(lng);
+  const hasAddress = Boolean(target.address && String(target.address).trim());
+  if (!hasCoords && !hasAddress) return false;
 
-  let destination = '';
-  if (Number.isFinite(lat) && Number.isFinite(lng)) {
-    destination = `${lat},${lng}`;
-  } else if (target.address && String(target.address).trim()) {
-    destination = encodeURIComponent(String(target.address).trim());
-  } else {
-    return false;
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('cc:navigate', { detail: target }));
+    return true;
   }
-
-  const url = `https://www.google.com/maps/dir/?api=1&destination=${destination}&travelmode=driving`;
-  const win = window.open(url, '_blank', 'noopener,noreferrer');
-  if (!win) {
-    window.location.href = url;
-  }
-  return true;
+  return false;
 }
 
 /** Determine whether an incident belongs only to Construction Authority & Admin (excluded from Police). */
