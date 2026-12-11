@@ -153,20 +153,20 @@ export function NavigationModal() {
         setOrigin(DEFAULT_ORIGIN);
         setGpsNotice('Live GPS signal timed out — showing fallback start. Tap "Live GPS" to retry.');
       }
-    }, 6500);
+    }, 3500);
 
-    // 1. Fast initial lock (WiFi / cell / recent GPS cache) so routing starts promptly at user location
+    // 1. Fast initial lock (WiFi / cell / cached GPS) so routing starts near-instantly
     navigator.geolocation.getCurrentPosition(applyLiveFix, handleGpsError, {
       enableHighAccuracy: false,
-      maximumAge: 60000,
-      timeout: 5000,
+      maximumAge: 300000,
+      timeout: 3000,
     });
 
     // 2. Continuous high-accuracy live GPS tracking as the user moves
     watchIdRef.current = navigator.geolocation.watchPosition(applyLiveFix, handleGpsError, {
       enableHighAccuracy: true,
       maximumAge: 3000,
-      timeout: 15000,
+      timeout: 10000,
     });
   }, [stopGpsWatch]);
 

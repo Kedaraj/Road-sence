@@ -66,7 +66,7 @@ export function PlaceAutocompleteInput({
           setSearching(false);
         }
       }
-    }, 260);
+    }, 180);
 
     return () => clearTimeout(timer);
   }, [value, disabled]);

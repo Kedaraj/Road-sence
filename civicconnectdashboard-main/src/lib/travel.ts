@@ -115,76 +115,132 @@ export type PlaceSuggestion = {
   fullLabel: string;
 };
 
-async function fetchPhotonAndOpenMeteo(
-  q: string,
-  limit: number,
-  bias: Coordinates
-): Promise<PlaceSuggestion[]> {
+const placeCache = new Map<string, PlaceSuggestion[]>();
+
+async function fetchJsonWithTimeout(url: string, timeoutMs = 2800): Promise<any | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { signal: controller.signal });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchArcGisPlaces(q: string, bias: Coordinates): Promise<PlaceSuggestion[]> {
+  const url =
+    `https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates` +
+    `?SingleLine=${encodeURIComponent(q)}&f=json&maxLocations=6` +
+    `&outFields=PlaceName,Place_addr,City,Region,Country&location=${bias.lng},${bias.lat}&countryCode=IND`;
+  const data = await fetchJsonWithTimeout(url, 2800);
+  const candidates: any[] = Array.isArray(data?.candidates) ? data.candidates : [];
+  return candidates
+    .filter((c) => typeof c?.location?.x === 'number' && typeof c?.location?.y === 'number')
+    .map((c) => {
+      const attrs = c.attributes || {};
+      const addr = String(c.address || q).trim();
+      const firstPart = (attrs.PlaceName || addr.split(',')[0] || q).trim();
+      const subtitle = addr
+        .split(',')
+        .slice(1)
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .join(', ');
+      return {
+        lat: c.location.y,
+        lng: c.location.x,
+        name: firstPart,
+        subtitle,
+        fullLabel: addr,
+      };
+    });
+}
+
+async function fetchOpenMeteoPlaces(q: string): Promise<PlaceSuggestion[]> {
+  const d = await fetchJsonWithTimeout(
+    `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=6&language=en&format=json`,
+    2500
+  );
+  const raw: any[] = Array.isArray(d?.results) ? d.results : [];
+  const prioritized = [
+    ...raw.filter((x) => x.country_code === 'IN'),
+    ...raw.filter((x) => x.country_code !== 'IN'),
+  ];
+  return prioritized.map((p) => {
+    const primary = String(p.name || q).trim();
+    const subtitle = [p.admin2, p.admin1, p.country].filter((v) => Boolean(v) && v !== primary).join(', ');
+    const fullLabel = [primary, p.admin1, p.country].filter(Boolean).join(', ');
+    return {
+      lat: Number(p.latitude),
+      lng: Number(p.longitude),
+      name: primary,
+      subtitle,
+      fullLabel,
+    };
+  });
+}
+
+async function fetchPhotonPlaces(q: string, bias: Coordinates): Promise<PlaceSuggestion[]> {
+  const data = await fetchJsonWithTimeout(
+    `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&lang=en&lat=${bias.lat}&lon=${bias.lng}&limit=6`,
+    2000
+  );
+  const features: any[] = Array.isArray(data?.features) ? data.features : [];
+  const prioritized = [
+    ...features.filter((x) => x?.properties?.countrycode === 'IN'),
+    ...features.filter((x) => x?.properties?.countrycode !== 'IN'),
+  ];
+  const out: PlaceSuggestion[] = [];
+  for (const f of prioritized) {
+    const coords = f?.geometry?.coordinates;
+    if (!coords || typeof coords[0] !== 'number' || typeof coords[1] !== 'number') continue;
+    const p = f.properties || {};
+    const primary = (p.name || p.street || p.locality || p.city || p.county || q).trim();
+    const subParts = [p.street !== primary ? p.street : null, p.city || p.district, p.county, p.state, p.country]
+      .filter((v, idx, arr) => Boolean(v) && v !== primary && arr.indexOf(v) === idx);
+    const subtitle = subParts.join(', ');
+    const fullLabel = [primary, p.city || p.county, p.state]
+      .filter((v, idx, arr) => Boolean(v) && arr.indexOf(v) === idx)
+      .join(', ');
+    out.push({ lat: coords[1], lng: coords[0], name: primary, subtitle, fullLabel: fullLabel || primary });
+  }
+  return out;
+}
+
+async function fetchFastPlaces(q: string, limit: number, bias: Coordinates): Promise<PlaceSuggestion[]> {
   const results: PlaceSuggestion[] = [];
   const seen = new Set<string>();
 
   const pushUnique = (item: PlaceSuggestion) => {
-    const key = `${item.name.toLowerCase()}|${item.lat.toFixed(3)}|${item.lng.toFixed(3)}`;
+    const key = `${item.name.toLowerCase()}|${item.lat.toFixed(2)}|${item.lng.toFixed(2)}`;
     if (!seen.has(key)) {
       seen.add(key);
       results.push(item);
     }
   };
 
-  try {
-    const res = await fetch(
-      `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&lang=en&lat=${bias.lat}&lon=${bias.lng}&limit=10`
-    );
-    if (res.ok) {
-      const data = await res.json();
-      const features: any[] = Array.isArray(data?.features) ? data.features : [];
-      const prioritized = [
-        ...features.filter((x) => x?.properties?.countrycode === 'IN'),
-        ...features.filter((x) => x?.properties?.countrycode !== 'IN'),
-      ];
-      for (const f of prioritized) {
-        const coords = f?.geometry?.coordinates;
-        if (!coords || typeof coords[0] !== 'number' || typeof coords[1] !== 'number') continue;
-        const p = f.properties || {};
-        const primary = (p.name || p.street || p.locality || p.city || p.county || q).trim();
-        const subParts = [p.street !== primary ? p.street : null, p.city || p.district, p.county, p.state, p.country]
-          .filter((v, idx, arr) => Boolean(v) && v !== primary && arr.indexOf(v) === idx);
-        const subtitle = subParts.join(', ');
-        const fullLabel = [primary, p.city || p.county, p.state]
-          .filter((v, idx, arr) => Boolean(v) && arr.indexOf(v) === idx)
-          .join(', ');
-        pushUnique({ lat: coords[1], lng: coords[0], name: primary, subtitle, fullLabel: fullLabel || primary });
-        if (results.length >= limit) return results;
-      }
-    }
-  } catch {}
+  // Run fast reliable providers in parallel so search settles in ~0.8-1.5s instead of waiting on a slow/stalled provider
+  const [arcHits, omHits] = await Promise.all([
+    fetchArcGisPlaces(q, bias),
+    fetchOpenMeteoPlaces(q),
+  ]);
+  for (const item of [...arcHits, ...omHits]) {
+    pushUnique(item);
+    if (results.length >= limit) return results;
+  }
 
-  try {
-    const res = await fetch(
-      `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=6&language=en&format=json`
-    );
-    if (res.ok) {
-      const d = await res.json();
-      const raw: any[] = Array.isArray(d?.results) ? d.results : [];
-      const prioritized = [
-        ...raw.filter((x) => x.country_code === 'IN'),
-        ...raw.filter((x) => x.country_code !== 'IN'),
-      ];
-      for (const p of prioritized) {
-        const primary = (p.name || q).trim();
-        const subtitle = [p.admin2, p.admin1, p.country].filter((v) => Boolean(v) && v !== primary).join(', ');
-        const fullLabel = [primary, p.admin1, p.country].filter(Boolean).join(', ');
-        pushUnique({
-          lat: Number(p.latitude),
-          lng: Number(p.longitude),
-          name: primary,
-          subtitle,
-          fullLabel,
-        });
-        if (results.length >= limit) break;
-      }
+  // Only try Photon (with strict 2s timeout) if primary fast geocoders returned nothing
+  if (results.length === 0) {
+    const photonHits = await fetchPhotonPlaces(q, bias);
+    for (const item of photonHits) {
+      pushUnique(item);
+      if (results.length >= limit) break;
     }
-  } catch {}
+  }
 
   return results.slice(0, limit);
 }
@@ -197,10 +253,18 @@ export async function searchRealPlaces(
 ): Promise<PlaceSuggestion[]> {
   const q = query.trim();
   if (!q) return [];
-  const hits = await fetchPhotonAndOpenMeteo(q, limit, bias);
-  if (hits.length > 0 || q.length < 5) return hits;
-  // Retry trimming 1 trailing character so minor spelling variations (e.g. "koligudd") still return suggestions
-  return fetchPhotonAndOpenMeteo(q.slice(0, -1), limit, bias);
+  const cacheKey = `${q.toLowerCase()}|${limit}`;
+  const cached = placeCache.get(cacheKey);
+  if (cached) return cached;
+
+  let hits = await fetchFastPlaces(q, limit, bias);
+  if (hits.length === 0 && q.length >= 5) {
+    hits = await fetchFastPlaces(q.slice(0, -1), limit, bias);
+  }
+  if (hits.length > 0) {
+    placeCache.set(cacheKey, hits);
+  }
+  return hits;
 }
 
 /** Geocode a single best-matching place, street, junction, or city using `searchRealPlaces`. */
@@ -214,8 +278,7 @@ export async function geocodeRealPlace(
 
 /**
  * Fetch 1-3 genuine drivable road routes from OSRM.
- * Never fabricates off-road sine curves; if OSRM returns fewer than 3 alternatives,
- * probes real perpendicular via-waypoints so every route follows actual mapped roads.
+ * Never fabricates off-road sine curves; probes real perpendicular via-waypoints in parallel.
  */
 export async function fetchRealDrivingRoutes(
   origin: Coordinates,
@@ -233,9 +296,8 @@ export async function fetchRealDrivingRoutes(
     `${origin.lng},${origin.lat};${dest.lng},${dest.lat}` +
     `?overview=full&geometries=geojson&steps=true&alternatives=3`;
 
-  const res = await fetch(baseUrl);
-  if (!res.ok) throw new Error('Routing service unavailable. Please try again.');
-  const data = await res.json();
+  const data = await fetchJsonWithTimeout(baseUrl, 6000);
+  if (!data) throw new Error('Routing service timed out. Please try again.');
   if (data.code !== 'Ok' || !data.routes?.length) return [];
 
   const routes: RealDrivingRoute[] = data.routes.slice(0, 3).map(parseOsrmRoute);
@@ -251,31 +313,30 @@ export async function fetchRealDrivingRoutes(
     const perpLng = -dLat / norm;
     const span = Math.min(0.18, Math.max(0.015, norm * 0.14));
 
-    const waypointOffsets = [span, -span];
-    for (const off of waypointOffsets) {
-      if (routes.length >= 3) break;
+    const probeUrls = [span, -span].map((off) => {
       const wpLat = +(midLat + perpLat * off).toFixed(5);
       const wpLng = +(midLng + perpLng * off).toFixed(5);
-      try {
-        const wpUrl =
-          `https://router.project-osrm.org/route/v1/driving/` +
-          `${origin.lng},${origin.lat};${wpLng},${wpLat};${dest.lng},${dest.lat}` +
-          `?overview=full&geometries=geojson&steps=true`;
-        const wpRes = await fetch(wpUrl);
-        if (!wpRes.ok) continue;
-        const wpData = await wpRes.json();
-        const candidateRaw = wpData?.routes?.[0];
-        if (!candidateRaw) continue;
-        const candidate = parseOsrmRoute(candidateRaw);
-        const isDuplicate = routes.some(
-          (existing) =>
-            existing.roadSummary === candidate.roadSummary &&
-            Math.abs(existing.distanceKm - candidate.distanceKm) <= 1
-        );
-        if (!isDuplicate && candidate.geometry.length > 2) {
-          routes.push(candidate);
-        }
-      } catch {}
+      return (
+        `https://router.project-osrm.org/route/v1/driving/` +
+        `${origin.lng},${origin.lat};${wpLng},${wpLat};${dest.lng},${dest.lat}` +
+        `?overview=full&geometries=geojson&steps=true`
+      );
+    });
+
+    const probeResults = await Promise.all(probeUrls.map((u) => fetchJsonWithTimeout(u, 4500)));
+    for (const wpData of probeResults) {
+      if (routes.length >= 3) break;
+      const candidateRaw = wpData?.routes?.[0];
+      if (!candidateRaw) continue;
+      const candidate = parseOsrmRoute(candidateRaw);
+      const isDuplicate = routes.some(
+        (existing) =>
+          existing.roadSummary === candidate.roadSummary &&
+          Math.abs(existing.distanceKm - candidate.distanceKm) <= 1
+      );
+      if (!isDuplicate && candidate.geometry.length > 2) {
+        routes.push(candidate);
+      }
     }
   }
 

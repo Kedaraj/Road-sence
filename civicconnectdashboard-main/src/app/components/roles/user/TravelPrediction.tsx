@@ -129,12 +129,21 @@ export function TravelPrediction({ onBack }: { onBack: () => void }) {
 
     const warnings: string[] = [];
 
+    const withTimeout = <T,>(promise: Promise<T>, fallback: T, ms = 3500): Promise<T> =>
+      Promise.race([
+        promise.catch(() => fallback),
+        new Promise<T>(resolve => setTimeout(() => resolve(fallback), ms)),
+      ]);
+
     const [weatherRes, rawIncidents, rawAlerts] = await Promise.all([
-      readJson(
-        `https://api.open-meteo.com/v1/forecast?latitude=${samples.map(p => p.lat).join(',')}&longitude=${samples.map(p => p.lng).join(',')}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FKolkata&forecast_days=7`
-      ).catch(() => null),
-      api.getIncidents().catch(() => []),
-      api.getAlerts().catch(() => []),
+      withTimeout(
+        readJson(
+          `https://api.open-meteo.com/v1/forecast?latitude=${samples.map(p => p.lat).join(',')}&longitude=${samples.map(p => p.lng).join(',')}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FKolkata&forecast_days=7`
+        ),
+        null
+      ),
+      withTimeout(api.getIncidents(), []),
+      withTimeout(api.getAlerts(), []),
     ]);
 
     if (!weatherRes) warnings.push('Weather forecast service was temporarily unavailable.');
