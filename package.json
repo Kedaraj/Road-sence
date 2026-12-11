@@ -1,0 +1,15 @@
+{
+  "name": "civicconnect-fullstack",
+  "version": "1.0.0",
+  "description": "CivicConnect - Urban Mobility, Emergency Dispatch & Citizen Reporting Platform",
+  "main": "backend/src/index.js",
+  "scripts": {
+    "install:all": "cd civicconnectdashboard-main && npm install && cd ../backend && npm install",
+    "build": "cd civicconnectdashboard-main && npm install --include=dev && npm run build && cd ../backend && npm install",
+    "start": "cd backend && node --max-old-space-size=384 src/index.js",
+    "dev": "npm run start"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
