@@ -240,6 +240,13 @@ class ApiService {
   }
 }
 
+const CONSTRUCTION_ONLY_TYPES = new Set(['pothole', 'road_damage', 'waterlogging']);
+
+/** Determine whether an incident belongs only to Construction Authority & Admin (excluded from Police). */
+export function isConstructionOnlyIncident(inc: any): boolean {
+  return CONSTRUCTION_ONLY_TYPES.has(inc?.type);
+}
+
 /** Determine whether an incident dispatches/alerts Ambulance units (handles schemas using either ambulanceRequired or tags). */
 export function isAmbulanceDispatched(inc: any): boolean {
   return Boolean(inc?.ambulanceRequired) || (Array.isArray(inc?.tags) && inc.tags.includes('ambulance_required'));

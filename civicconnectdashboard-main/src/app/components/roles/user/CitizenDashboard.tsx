@@ -29,9 +29,9 @@ const QUICK_ACTIONS = [
 const REPORT_TYPES = [
   { id: "accident",        label: "Accident",          icon: AlertTriangle, color: "#EF4444", bg: "#FEF2F2", authority: "Traffic Police & Emergency" },
   { id: "traffic_jam",     label: "Traffic Jam",       icon: Car,           color: "#F97316", bg: "#FFF7ED", authority: "Traffic Police" },
-  { id: "pothole",         label: "Pothole",           icon: AlertCircle,   color: "#92400E", bg: "#FEF3C7", authority: "Construction Authority / Public Works (PWD)" },
-  { id: "road_damage",     label: "Road Damage",       icon: Layers,        color: "#52525B", bg: "#F4F4F5", authority: "Construction Authority" },
-  { id: "waterlogging",    label: "Waterlogging",      icon: Navigation,    color: "#0284C7", bg: "#EFF6FF", authority: "Drainage & Municipal PWD" },
+  { id: "pothole",         label: "Pothole",           icon: AlertCircle,   color: "#92400E", bg: "#FEF3C7", authority: "Construction Authority & Admin (Not sent to Police)" },
+  { id: "road_damage",     label: "Road Damage",       icon: Layers,        color: "#52525B", bg: "#F4F4F5", authority: "Construction Authority & Admin (Not sent to Police)" },
+  { id: "waterlogging",    label: "Waterlogging",      icon: Navigation,    color: "#0284C7", bg: "#EFF6FF", authority: "Construction Authority & Admin (Not sent to Police)" },
   { id: "illegal_parking", label: "Illegal Parking",   icon: Car,           color: "#F97316", bg: "#FFF7ED", authority: "Traffic Enforcement Police" },
 ];
 

@@ -4,6 +4,7 @@ const Alert = require('../models/Alert');
 const auth = require('../middleware/auth');
 
 const router = express.Router();
+const CONSTRUCTION_ONLY_TYPES = ['pothole', 'road_damage', 'waterlogging'];
 
 // GET /api/incidents
 router.get('/', auth, async (req, res) => {
@@ -14,6 +15,17 @@ router.get('/', auth, async (req, res) => {
     if (req.query.type) filter.type = req.query.type;
     if (req.query.mine === 'true') {
       filter.reportedBy = req.user.id;
+    }
+
+    // Police should NOT see pothole, road_damage, or waterlogging reports
+    if (req.user.role === 'police') {
+      if (req.query.type) {
+        if (CONSTRUCTION_ONLY_TYPES.includes(req.query.type)) {
+          return res.json([]);
+        }
+      } else {
+        filter.type = { $nin: CONSTRUCTION_ONLY_TYPES };
+      }
     }
 
     // Ambulance drivers should NOT receive/see accidents where ambulance was not requested
@@ -59,6 +71,9 @@ router.get('/:id', auth, async (req, res) => {
     ) {
       return res.status(403).json({ message: 'Not dispatched to ambulance' });
     }
+    if (req.user.role === 'police' && CONSTRUCTION_ONLY_TYPES.includes(incident.type)) {
+      return res.status(403).json({ message: 'Not dispatched to police' });
+    }
     res.json(incident);
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
@@ -101,10 +116,12 @@ router.post('/', auth, async (req, res) => {
       waterlogging: 'construction',
     };
     const targetRole = roleMap[incident.type];
+    const isConstructionOnly = CONSTRUCTION_ONLY_TYPES.includes(incident.type);
     const isRoadBlock =
-      incident.type === 'construction' ||
-      incident.tags?.includes('road_block') ||
-      (incident.title && incident.title.includes('[ROAD BLOCK]'));
+      !isConstructionOnly &&
+      (incident.type === 'construction' ||
+        incident.tags?.includes('road_block') ||
+        (incident.title && incident.title.includes('[ROAD BLOCK]')));
 
     if (io) {
       if (isAccident) {
@@ -116,6 +133,10 @@ router.post('/', auth, async (req, res) => {
         // Silent notification to Admin and Citizens (not sent to 'all' if ambulanceRequired is false)
         io.to('admin').emit('incident-update', { type: 'new', incident, silent: true });
         io.to('user').emit('incident-update', { type: 'new', incident, silent: true });
+      } else if (isConstructionOnly) {
+        // Pothole, road damage, waterlogging: send ONLY to Construction Authority & Admin (never Police)
+        io.to('construction').emit('incident-update', { type: 'new', incident, silent: false });
+        io.to('admin').emit('incident-update', { type: 'new', incident, silent: true });
       } else {
         if (targetRole && !(targetRole === 'construction' && isRoadBlock)) {
           io.to(targetRole).emit('incident-update', { type: 'new', incident, silent: false });
@@ -134,7 +155,7 @@ router.post('/', auth, async (req, res) => {
 
     if (!skipAutoAlert) {
       try {
-        const isRoad = ['pothole', 'road_damage', 'waterlogging', 'construction'].includes(incident.type);
+        const isRoad = isConstructionOnly || incident.type === 'construction';
         const isMedical = incident.type === 'medical';
 
         const urgentRoles = isAccident
@@ -147,9 +168,12 @@ router.post('/', auth, async (req, res) => {
           ? ['ambulance']
           : ['police'];
 
-        // Notice: when isAccident && !ambulanceRequired, do NOT include 'ambulance' or 'all'
+        // Notice: when isAccident && !ambulanceRequired, do NOT include 'ambulance' or 'all'.
+        // When isConstructionOnly (pothole, road_damage, waterlogging), notify ONLY Construction + Admin.
         const silentRoles = isAccident
           ? ['admin', 'user']
+          : isConstructionOnly
+          ? ['admin']
           : ['admin', 'user'].filter(r => !urgentRoles.includes(r));
 
         const targetRoles = Array.from(new Set([...urgentRoles, ...silentRoles]));
@@ -210,10 +234,11 @@ router.put('/:id', auth, auth.requireRole('police', 'ambulance', 'construction',
 
     const io = req.app.get('io');
     if (io) {
-      const rooms =
-        incident.type === 'accident' && !incident.ambulanceRequired
-          ? ['admin', 'police', 'user']
-          : ['admin', 'police', 'ambulance', 'construction', 'user', 'all'];
+      const rooms = CONSTRUCTION_ONLY_TYPES.includes(incident.type)
+        ? ['admin', 'construction']
+        : incident.type === 'accident' && !incident.ambulanceRequired
+        ? ['admin', 'police', 'user']
+        : ['admin', 'police', 'ambulance', 'construction', 'user', 'all'];
       rooms.forEach(room => {
         io.to(room).emit('incident-update', { type: 'update', incident });
       });
@@ -233,7 +258,10 @@ router.delete('/:id', auth, auth.requireRole('admin'), async (req, res) => {
 
     const io = req.app.get('io');
     if (io) {
-      ['admin', 'police', 'ambulance', 'construction', 'user', 'all'].forEach(room => {
+      const rooms = CONSTRUCTION_ONLY_TYPES.includes(incident.type)
+        ? ['admin', 'construction']
+        : ['admin', 'police', 'ambulance', 'construction', 'user', 'all'];
+      rooms.forEach(room => {
         io.to(room).emit('incident-update', { type: 'delete', id: req.params.id });
       });
     }

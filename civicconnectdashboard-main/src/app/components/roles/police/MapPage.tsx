@@ -7,7 +7,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { toast } from 'sonner';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { api } from '../../../../api';
+import { api, isConstructionOnlyIncident } from '../../../../api';
 
 const BELAGAVI_POLICE_STATIONS = [
   { name: 'Belagavi Traffic Police HQ', location: 'Rani Chennamma Circle, Belagavi', lat: 15.8497, lng: 74.4977, type: 'hq' },
@@ -25,7 +25,7 @@ interface MapPageProps {
 }
 
 export function MapPage({ incidents: propIncidents, onSelectIncident, onResolve }: MapPageProps) {
-  const [incidents, setIncidents] = useState<any[]>(propIncidents || []);
+  const [incidents, setIncidents] = useState<any[]>((propIncidents || []).filter(i => !isConstructionOnlyIncident(i)));
   const [loading, setLoading] = useState(!propIncidents || propIncidents.length === 0);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState<'all' | 'accident' | 'traffic' | 'road_block' | 'critical' | 'resolved'>('all');
@@ -42,8 +42,8 @@ export function MapPage({ incidents: propIncidents, onSelectIncident, onResolve 
     try {
       setLoading(true);
       const data = await api.getIncidents({ limit: '50' } as any);
-      const list = Array.isArray(data) ? data : data.incidents || data.data || [];
-      setIncidents(list);
+      const raw = Array.isArray(data) ? data : data.incidents || data.data || [];
+      setIncidents(raw.filter((i: any) => !isConstructionOnlyIncident(i)));
     } catch {
       // Keep existing incidents
     } finally {
@@ -55,7 +55,7 @@ export function MapPage({ incidents: propIncidents, onSelectIncident, onResolve 
     if (!propIncidents || propIncidents.length === 0) {
       fetchIncidents();
     } else {
-      setIncidents(propIncidents);
+      setIncidents(propIncidents.filter(i => !isConstructionOnlyIncident(i)));
       setLoading(false);
     }
   }, [propIncidents]);
@@ -69,6 +69,7 @@ export function MapPage({ incidents: propIncidents, onSelectIncident, onResolve 
     });
 
     s.on('incident-update', (d: any) => {
+      if (isConstructionOnlyIncident(d?.incident)) return;
       if (d?.type === 'new' && d?.incident) {
         setIncidents(prev => [d.incident, ...prev.filter(i => i._id !== d.incident._id)]);
       } else if (d?.incident) {

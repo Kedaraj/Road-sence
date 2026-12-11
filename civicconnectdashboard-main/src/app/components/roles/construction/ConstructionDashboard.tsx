@@ -151,8 +151,8 @@ export function ConstructionDashboard({ onLogout }: ConstructionDashboardProps) 
     }
   }, [showAddZone]);
 
-  const fetch_ = async () => {
-    setLoading(true);
+  const fetch_ = async (quiet = false) => {
+    if (!quiet) setLoading(true);
     try {
       const [d, z] = await Promise.all([
         api.getIncidents().catch(() => []),
@@ -166,18 +166,23 @@ export function ConstructionDashboard({ onLogout }: ConstructionDashboardProps) 
       ));
       setZones(Array.isArray(z) ? z : []);
     } catch {
-      setIncidents([]);
+      if (!quiet) setIncidents([]);
     }
-    setLoading(false);
+    if (!quiet) setLoading(false);
   };
 
   useEffect(() => {
     fetch_();
+    const timer = setInterval(() => fetch_(true), 10000);
+    return () => clearInterval(timer);
   }, []);
 
   useEffect(() => {
     const s = api.createSocket();
-    s.on('connect', () => s.emit('join-role', 'construction'));
+    s.on('connect', () => {
+      s.emit('join-role', 'construction');
+      fetch_(true);
+    });
 
     s.on('incident-update', (d: any) => {
       if (d?.type === 'new' && d?.incident) {

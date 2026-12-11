@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { Bell, User, Search, Scan, AlertTriangle, MapPin, Clock, Navigation, CheckCircle, Phone, X, LogOut, Filter, CheckCircle2, ClipboardList } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { toast } from 'sonner';
-import { api } from '../../../../api';
+import { api, isConstructionOnlyIncident } from '../../../../api';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { BottomNav } from './BottomNav';
@@ -217,7 +217,8 @@ export function PoliceDashboard({ onLogout }: PoliceDashboardProps) {
     if (!quiet) setLoadingIncidents(true);
     try {
       const data = await api.getIncidents();
-      const list = Array.isArray(data) ? data : data.incidents || data.data || [];
+      const rawList = Array.isArray(data) ? data : data.incidents || data.data || [];
+      const list = rawList.filter((i: any) => !isConstructionOnlyIncident(i));
       setIncidents(list);
       setStats({
         active: list.filter((i: any) => i.status === 'pending' || i.status === 'open' || i.status === 'active').length,
@@ -273,6 +274,9 @@ export function PoliceDashboard({ onLogout }: PoliceDashboardProps) {
     });
 
     socket.on('incident-update', (data: any) => {
+      if (isConstructionOnlyIncident(data?.incident)) {
+        return;
+      }
       if (data?.type === 'new' && data?.incident) {
         fetchIncidents(true);
         if (data.silent) {
@@ -295,7 +299,12 @@ export function PoliceDashboard({ onLogout }: PoliceDashboardProps) {
       }
     });
 
-    socket.on('new-alert', () => fetchIncidents(true));
+    socket.on('new-alert', (alert: any) => {
+      if (Array.isArray(alert?.targetRoles) && alert.targetRoles.length > 0 && !alert.targetRoles.includes('police') && !alert.targetRoles.includes('all')) {
+        return;
+      }
+      fetchIncidents(true);
+    });
 
     return () => { socket.disconnect(); };
   }, []);

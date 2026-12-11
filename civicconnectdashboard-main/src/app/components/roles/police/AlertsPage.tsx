@@ -13,7 +13,17 @@ export function AlertsPage() {
     api.getAlerts()
       .then((data: any[]) => {
         if (Array.isArray(data)) {
-          setAlerts(data);
+          const filtered = data.filter((a: any) => {
+            if (Array.isArray(a?.targetRoles) && a.targetRoles.length > 0 && !a.targetRoles.includes('police') && !a.targetRoles.includes('all')) {
+              return false;
+            }
+            const txt = `${a?.title || ''} ${a?.message || ''}`.toLowerCase();
+            if (a?.type === 'traffic' && (txt.includes('pothole') || txt.includes('road damage') || txt.includes('waterlogging'))) {
+              return false;
+            }
+            return true;
+          });
+          setAlerts(filtered);
         } else {
           setAlerts([]);
         }
@@ -26,7 +36,12 @@ export function AlertsPage() {
     loadAlerts();
     const socket = api.createSocket();
     socket.on('connect', () => socket.emit('join-role', 'police'));
-    socket.on('new-alert', () => loadAlerts());
+    socket.on('new-alert', (alert: any) => {
+      if (Array.isArray(alert?.targetRoles) && alert.targetRoles.length > 0 && !alert.targetRoles.includes('police') && !alert.targetRoles.includes('all')) {
+        return;
+      }
+      loadAlerts();
+    });
     return () => { socket.disconnect(); };
   }, [loadAlerts]);
 
