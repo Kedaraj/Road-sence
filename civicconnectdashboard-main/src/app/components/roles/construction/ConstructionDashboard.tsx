@@ -239,11 +239,21 @@ export function ConstructionDashboard({ onLogout }: ConstructionDashboardProps) 
 
   const resolve = async (id: string, isBlock: boolean = false) => {
     try {
-      await api.updateIncident(id, { status: 'resolved' });
+      await api.updateIncident(id, { status: 'resolved', progress: 100 });
       toast.success(isBlock ? '✅ Road Block cleared! Road opened to public traffic.' : '✅ Citizen report resolved & marked repaired!');
       fetch_();
     } catch {
       toast.error('Failed to resolve issue');
+    }
+  };
+
+  const handleUpdateWork = async (id: string, data: { status?: string; progress?: number; workReport?: string }) => {
+    try {
+      await api.updateIncident(id, data);
+      toast.success(`✅ Work progress (${data.progress ?? 0}%) & report saved!`);
+      fetch_(true);
+    } catch {
+      toast.error('Failed to update work progress');
     }
   };
 
@@ -1076,6 +1086,7 @@ export function ConstructionDashboard({ onLogout }: ConstructionDashboardProps) 
           <IncidentPopup
             incident={selected}
             onClose={() => setSelected(null)}
+            onUpdate={handleUpdateWork}
             onResolve={(id) => {
               const isBlock = selected.type === 'construction' || selected.tags?.includes('road_block') || selected.title?.includes('[ROAD BLOCK]');
               resolve(id, isBlock);

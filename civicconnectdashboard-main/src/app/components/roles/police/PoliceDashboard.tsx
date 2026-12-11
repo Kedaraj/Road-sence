@@ -10,9 +10,20 @@ import { AIInsights } from './AIInsights';
 import { MapPage } from './MapPage';
 import { AlertsPage } from './AlertsPage';
 import { ProfilePage } from './ProfilePage';
+import { WorkProgressEditor, WorkProgressSummary } from '../../WorkProgressEditor';
 
 // ─── Incident Detail Modal ────────────────────────────────────────────────────
-function IncidentDetailModal({ incident, onClose, onResolve }: { incident: any; onClose: () => void; onResolve: (id: string) => void }) {
+function IncidentDetailModal({
+  incident,
+  onClose,
+  onResolve,
+  onUpdate,
+}: {
+  incident: any;
+  onClose: () => void;
+  onResolve: (id: string) => void;
+  onUpdate?: (id: string, data: { status?: string; progress?: number; workReport?: string }) => Promise<void> | void;
+}) {
   const isSolved = incident.status === 'resolved' || incident.status === 'closed';
 
   const openDirection = () => {
@@ -106,6 +117,19 @@ function IncidentDetailModal({ incident, onClose, onResolve }: { incident: any; 
               className="w-full py-3.5 bg-green-500 hover:bg-green-600 text-white rounded-2xl font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-all shadow-md">
               <Navigation className="w-5 h-5" /> 🚗 Get Direction to Spot
             </button>
+          )}
+
+          <WorkProgressSummary incident={incident} expanded={true} />
+
+          {onUpdate && (
+            <WorkProgressEditor
+              incident={incident}
+              accentColor="blue"
+              onSave={async (data) => {
+                await onUpdate(incident._id, data);
+                onClose();
+              }}
+            />
           )}
 
           {/* Actions */}
@@ -312,9 +336,19 @@ export function PoliceDashboard({ onLogout }: PoliceDashboardProps) {
 
   const handleResolve = async (id: string) => {
     try {
-      await api.updateIncident(id, { status: 'resolved' });
+      await api.updateIncident(id, { status: 'resolved', progress: 100 });
       toast.success('✅ Case Solved! Incident resolved.');
       fetchIncidents();
+    } catch (e: any) {
+      toast.error('Failed: ' + (e.message || 'Unknown error'));
+    }
+  };
+
+  const handleUpdateWork = async (id: string, data: { status?: string; progress?: number; workReport?: string }) => {
+    try {
+      await api.updateIncident(id, data);
+      toast.success(`✅ Progress (${data.progress ?? 0}%) & work report saved!`);
+      fetchIncidents(true);
     } catch (e: any) {
       toast.error('Failed: ' + (e.message || 'Unknown error'));
     }
@@ -678,7 +712,7 @@ export function PoliceDashboard({ onLogout }: PoliceDashboardProps) {
 
       <AnimatePresence>
         {selectedIncident && (
-          <IncidentDetailModal incident={selectedIncident} onClose={() => setSelectedIncident(null)} onResolve={handleResolve} />
+          <IncidentDetailModal incident={selectedIncident} onClose={() => setSelectedIncident(null)} onResolve={handleResolve} onUpdate={handleUpdateWork} />
         )}
       </AnimatePresence>
     </div>

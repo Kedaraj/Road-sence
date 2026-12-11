@@ -42,6 +42,18 @@ const incidentSchema = new mongoose.Schema({
   images: [{ type: String }],
   tags: [{ type: String }],
   ambulanceRequired: { type: Boolean, default: false },
+  progress: { type: Number, min: 0, max: 100, default: 0 },
+  workReport: { type: String, trim: true },
+  workLogs: [
+    {
+      message: { type: String },
+      progress: { type: Number, min: 0, max: 100 },
+      status: { type: String },
+      updatedByName: { type: String },
+      updatedByRole: { type: String },
+      updatedAt: { type: Date, default: Date.now },
+    },
+  ],
   resolvedAt: { type: Date },
   notes: { type: String },
 }, { timestamps: true });

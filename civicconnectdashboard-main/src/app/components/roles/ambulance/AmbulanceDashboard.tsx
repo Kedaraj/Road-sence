@@ -255,11 +255,19 @@ export function AmbulanceDashboard({ onLogout }: AmbulanceDashboardProps) {
 
   const handleAccept = async (id: string) => {
     try {
-      await api.updateIncident(id, { status: 'in_progress', assignedTo: user?._id });
+      await api.updateIncident(id, { status: 'in_progress', assignedTo: user?._id, progress: 25, workReport: 'Ambulance unit dispatched to scene.' });
       toast.success('🚑 Emergency accepted! Navigating...');
       setEmergencyMode(true);
       fetchIncidents();
     } catch { toast.error('Failed to accept'); }
+  };
+
+  const handleUpdateWork = async (id: string, data: { status?: string; progress?: number; workReport?: string }) => {
+    try {
+      await api.updateIncident(id, data);
+      toast.success(`✅ Work progress (${data.progress ?? 0}%) & report saved!`);
+      fetchIncidents(true);
+    } catch { toast.error('Failed to update work progress'); }
   };
 
   const ambulanceIncidents = incidents.filter(
@@ -499,7 +507,7 @@ export function AmbulanceDashboard({ onLogout }: AmbulanceDashboardProps) {
       </AnimatePresence>
       {/* Incident Detail */}
       <AnimatePresence>
-        {selected && <IncidentPopup incident={selected} onClose={() => setSelected(null)} onAccept={handleAccept} />}
+        {selected && <IncidentPopup incident={selected} onClose={() => setSelected(null)} onAccept={handleAccept} onUpdate={handleUpdateWork} />}
       </AnimatePresence>
     </div>
   );

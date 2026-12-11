@@ -263,6 +263,16 @@ export function formatIssueType(issueType?: string): { label: string; icon: stri
   return { label, icon: '⚠️' };
 }
 
+/** Compute 0-100 work completion percentage for an incident. */
+export function getWorkProgress(inc: any): number {
+  if (typeof inc?.progress === 'number' && !Number.isNaN(inc.progress)) {
+    return Math.max(0, Math.min(100, Math.round(inc.progress)));
+  }
+  if (inc?.status === 'resolved' || inc?.status === 'closed') return 100;
+  if (inc?.status === 'in_progress' || inc?.status === 'assigned') return 50;
+  return 0;
+}
+
 /** Determine whether an incident belongs only to Construction Authority & Admin (excluded from Police). */
 export function isConstructionOnlyIncident(inc: any): boolean {
   return CONSTRUCTION_ONLY_TYPES.has(inc?.type);

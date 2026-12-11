@@ -93,7 +93,7 @@ export function AdminDashboard({ onLogout }: AdminDashboardProps) {
   }, []);
 
   const resolve = async (id:string) => { try { await api.updateIncident(id,{status:'resolved'}); toast.success('✅ Resolved!'); fetchAll(); } catch{toast.error('Failed');} };
-  const updateCase = async (id: string, data: { status?: string; priority?: string; notes?: string }) => {
+  const updateCase = async (id: string, data: { status?: string; priority?: string; notes?: string; progress?: number; workReport?: string }) => {
     try {
       await api.updateIncident(id, data);
       toast.success('✅ Case updated!');

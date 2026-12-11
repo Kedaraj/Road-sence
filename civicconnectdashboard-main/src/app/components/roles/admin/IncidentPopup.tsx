@@ -1,20 +1,18 @@
-import { useState } from 'react';
 import { MapPin, Clock, Navigation, X, CheckCircle, Trash2, Shield, User } from 'lucide-react';
 import { motion } from 'motion/react';
 import { isAmbulanceDispatched } from '../../../../api';
+import { WorkProgressEditor, WorkProgressSummary } from '../../WorkProgressEditor';
 
 interface IncidentPopupProps {
   incident: any;
   onClose: () => void;
   onResolve: (id: string) => void;
-  onUpdate?: (id: string, data: { status?: string; priority?: string; notes?: string }) => Promise<void> | void;
+  onUpdate?: (id: string, data: { status?: string; priority?: string; notes?: string; progress?: number; workReport?: string }) => Promise<void> | void;
   onDelete?: (id: string) => void;
 }
 
 export function IncidentPopup({ incident, onClose, onResolve, onUpdate, onDelete }: IncidentPopupProps) {
-  const [status, setStatus] = useState<string>(incident.status || 'pending');
-  const [notes, setNotes] = useState<string>(incident.notes || '');
-  const [saving, setSaving] = useState(false);
+  const status = incident.status || 'pending';
 
   const solved = status === 'resolved' || status === 'closed';
   const openNav = () => {
@@ -32,17 +30,6 @@ export function IncidentPopup({ incident, onClose, onResolve, onUpdate, onDelete
     : incident.priority === 'critical' || incident.priority === 'high'
     ? '#EF4444'
     : '#F97316';
-
-  const handleSaveChanges = async () => {
-    if (!onUpdate) return;
-    setSaving(true);
-    try {
-      await onUpdate(incident._id, { status, notes });
-      onClose();
-    } finally {
-      setSaving(false);
-    }
-  };
 
   return (
     <div className="fixed inset-0 bg-black/50 z-50 flex items-end sm:items-center justify-center p-4">
@@ -139,48 +126,20 @@ export function IncidentPopup({ incident, onClose, onResolve, onUpdate, onDelete
             )}
           </div>
 
-          {/* Admin Case Status & Notes Controls */}
-          {onUpdate && (
-            <div className="bg-white border border-gray-200 rounded-xl p-3 space-y-2.5">
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500">
-                Update Case Status
-              </label>
-              <div className="grid grid-cols-4 gap-1.5">
-                {(['pending', 'in_progress', 'resolved', 'closed'] as const).map(s => (
-                  <button
-                    key={s}
-                    type="button"
-                    onClick={() => setStatus(s)}
-                    className={`py-1.5 rounded-lg text-[10px] font-bold uppercase border transition-all ${
-                      status === s
-                        ? 'bg-black text-white border-black'
-                        : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'
-                    }`}
-                  >
-                    {s.replace('_', ' ')}
-                  </button>
-                ))}
-              </div>
+          <WorkProgressSummary incident={incident} expanded={true} />
 
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 pt-1">
-                Admin Case Notes
-              </label>
-              <textarea
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                rows={2}
-                placeholder="Add dispatch or resolution notes..."
-                className="w-full bg-gray-50 border border-gray-200 rounded-xl p-2.5 text-xs text-black outline-none focus:border-black resize-none"
-              />
-              <button
-                type="button"
-                onClick={handleSaveChanges}
-                disabled={saving}
-                className="w-full py-2.5 bg-black hover:bg-zinc-800 text-white rounded-xl text-xs font-bold disabled:opacity-60"
-              >
-                {saving ? 'Saving...' : 'Save Case Update'}
-              </button>
-            </div>
+          {/* Admin Case Status, Work Progress & Work Report Controls */}
+          {onUpdate && (
+            <WorkProgressEditor
+              incident={incident}
+              showStatusControl={true}
+              showNotesField={true}
+              accentColor="black"
+              onSave={async (data) => {
+                await onUpdate(incident._id, data);
+                onClose();
+              }}
+            />
           )}
 
           {incident.location?.lat !== undefined && (

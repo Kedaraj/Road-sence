@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { api, formatIssueType } from "../../../../api";
+import { api, formatIssueType, getWorkProgress } from "../../../../api";
+import { WorkProgressSummary } from "../../WorkProgressEditor";
 import {
   AlertTriangle, AlertCircle, Bell, Car, MapPin, Navigation2, Map as MapIcon,
   User, Shield, Search, Phone, Mail, Lock, Eye, EyeOff,
@@ -710,14 +711,17 @@ function ReportsScreen({ setTab }: { setTab: (t: MainTab) => void }) {
           <span className="text-[11px] text-zinc-400 font-semibold uppercase">Ticket Reference</span>
           <div className="text-[20px] font-black text-black tracking-wider">{ticketId}</div>
         </div>
-        <div className="flex gap-3 w-full">
+        <div className="flex gap-2 w-full">
           <button onClick={() => { setSubmitted(false); setImageBase64(null); setTitle(""); setDescription(""); setAmbulanceRequired(false); }} className="btn-secondary flex-1 py-3.5 text-xs font-bold">
             Report Another
           </button>
-          <button onClick={() => setTab("home")} className="btn-primary flex-1 py-3.5 text-xs font-bold">
-            Back to Home
+          <button onClick={() => setTab("track")} className="btn-primary flex-1 py-3.5 text-xs font-bold">
+            Track Work Progress
           </button>
         </div>
+        <button onClick={() => setTab("home")} className="mt-3 text-xs font-semibold text-zinc-400 hover:text-black">
+          Back to Home
+        </button>
       </div>
     );
   }
@@ -1730,50 +1734,170 @@ function RouteDirectionScreen({ setTab }: { setTab: (t: MainTab) => void }) {
 function TrackReportScreen({ setTab }: { setTab: (t: MainTab) => void }) {
   const [reports, setReports] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [filterStatus, setFilterStatus] = useState<'all' | 'active' | 'done'>('all');
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
-  const loadMyReports = useCallback(() => {
+  const loadMyReports = useCallback((quiet = false) => {
+    if (!quiet) setLoading(true);
     api.getIncidents({ mine: 'true' }).then((d: any) => {
       const list = Array.isArray(d) ? d : d.incidents || d.data || [];
       setReports(list);
-    }).catch(() => setReports([])).finally(() => setLoading(false));
+    }).catch(() => {
+      if (!quiet) setReports([]);
+    }).finally(() => {
+      if (!quiet) setLoading(false);
+    });
   }, []);
 
   useEffect(() => {
     loadMyReports();
+    const timer = setInterval(() => loadMyReports(true), 10000);
     const s = api.createSocket();
-    s.on('connect', () => s.emit('join-role', 'user'));
-    s.on('incident-update', () => loadMyReports());
-    return () => { s.disconnect(); };
+    s.on('connect', () => {
+      s.emit('join-role', 'user');
+      loadMyReports(true);
+    });
+    s.on('incident-update', () => loadMyReports(true));
+    return () => {
+      clearInterval(timer);
+      s.disconnect();
+    };
   }, [loadMyReports]);
+
+  const completedCount = reports.filter(r => r.status === 'resolved' || r.status === 'closed' || getWorkProgress(r) >= 100).length;
+  const activeCount = reports.length - completedCount;
+  const visibleReports = reports.filter(r => {
+    const done = r.status === 'resolved' || r.status === 'closed' || getWorkProgress(r) >= 100;
+    if (filterStatus === 'active') return !done;
+    if (filterStatus === 'done') return done;
+    return true;
+  });
 
   return (
     <div className="flex flex-col h-full overflow-y-auto no-scrollbar pb-28 px-5 pt-12 bg-white">
-      <div className="mb-4 flex items-center justify-between">
+      <div className="mb-4 flex items-center justify-between gap-2">
         <div>
-          <p className="text-[11px] text-zinc-400 font-bold uppercase tracking-wider">Status Tracker</p>
-          <h2 className="text-[22px] font-black text-black">My Reports Status</h2>
+          <p className="text-[11px] text-zinc-400 font-bold uppercase tracking-wider">Live Work Progress &amp; Report</p>
+          <h2 className="text-[22px] font-black text-black">Track My Reports</h2>
         </div>
-        <button onClick={() => setTab("reports")} className="px-3 py-1.5 rounded-xl bg-black text-white text-xs font-bold">
-          + New Report
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={() => loadMyReports()}
+            className="p-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-black"
+            title="Refresh"
+          >
+            <RefreshCcw size={14} className={loading ? 'animate-spin' : ''} />
+          </button>
+          <button onClick={() => setTab("reports")} className="px-3 py-2 rounded-xl bg-black text-white text-xs font-bold">
+            + New Report
+          </button>
+        </div>
       </div>
+
+      {/* Summary Cards */}
+      <div className="grid grid-cols-3 gap-2 mb-3">
+        <div className="bg-zinc-50 border border-zinc-200/70 rounded-2xl p-2.5 text-center">
+          <div className="text-lg font-black text-black">{reports.length}</div>
+          <div className="text-[10px] font-bold text-zinc-500 uppercase">Total Filed</div>
+        </div>
+        <div className="bg-blue-50 border border-blue-200/70 rounded-2xl p-2.5 text-center">
+          <div className="text-lg font-black text-blue-700">{activeCount}</div>
+          <div className="text-[10px] font-bold text-blue-600 uppercase">In Work</div>
+        </div>
+        <div className="bg-emerald-50 border border-emerald-200/70 rounded-2xl p-2.5 text-center">
+          <div className="text-lg font-black text-emerald-700">{completedCount}</div>
+          <div className="text-[10px] font-bold text-emerald-600 uppercase">Completed</div>
+        </div>
+      </div>
+
+      {/* Filter Pills */}
+      <div className="flex gap-1.5 mb-4">
+        {[
+          { id: 'all', label: `All (${reports.length})` },
+          { id: 'active', label: `Active (${activeCount})` },
+          { id: 'done', label: `Done (${completedCount})` },
+        ].map(f => (
+          <button
+            key={f.id}
+            onClick={() => setFilterStatus(f.id as any)}
+            className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition-all ${
+              filterStatus === f.id ? 'bg-black text-white' : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
+            }`}
+          >
+            {f.label}
+          </button>
+        ))}
+      </div>
+
       <div className="space-y-3">
         {loading ? (
-          <div className="text-xs text-zinc-400 text-center py-8">Loading reports...</div>
-        ) : reports.length === 0 ? (
-          <div className="text-xs text-zinc-400 text-center py-8">No reports filed yet.</div>
+          <div className="text-xs text-zinc-400 text-center py-8">Loading reports &amp; work progress...</div>
+        ) : visibleReports.length === 0 ? (
+          <div className="card p-8 border border-zinc-100 text-center">
+            <p className="text-xs font-bold text-zinc-500">No reports in this category yet.</p>
+            <button onClick={() => setTab("reports")} className="mt-3 px-4 py-2 rounded-xl bg-black text-white text-xs font-bold">
+              File a Report
+            </button>
+          </div>
         ) : (
-          reports.map((r, i) => (
-            <div key={r._id || i} className="card p-4 border border-zinc-100 shadow-xs">
-              <div className="flex items-center justify-between mb-1">
-                <span className="text-[13px] font-bold text-black">{r.title || r.type}</span>
-                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${r.status === 'resolved' || r.status === 'closed' ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-blue-800'}`}>
-                  {(r.status || 'pending').toUpperCase()}
-                </span>
+          visibleReports.map((r, i) => {
+            const issue = formatIssueType(r.type);
+            const pct = getWorkProgress(r);
+            const isSolved = r.status === 'resolved' || r.status === 'closed' || pct >= 100;
+            const isExpanded = expandedId === (r._id || String(i));
+            const hasLogs = Array.isArray(r.workLogs) && r.workLogs.length > 0;
+
+            return (
+              <div key={r._id || i} className="card p-4 border border-zinc-200 shadow-xs space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 flex-wrap mb-1">
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-zinc-900 text-white">
+                        {issue.icon} {issue.label}
+                      </span>
+                      {r._id && (
+                        <span className="text-[10px] font-mono text-zinc-400">
+                          #{String(r._id).slice(-6).toUpperCase()}
+                        </span>
+                      )}
+                    </div>
+                    <h4 className="text-[13px] font-bold text-black leading-snug">{r.title || issue.label}</h4>
+                    <p className="text-[11px] text-zinc-500 mt-0.5 flex items-center gap-1">
+                      <MapPin size={11} className="shrink-0 text-zinc-400" />
+                      <span className="truncate">{r.location?.address || 'Location provided'}</span>
+                    </p>
+                    <p className="text-[10px] text-zinc-400 mt-0.5">
+                      Reported {r.createdAt ? new Date(r.createdAt).toLocaleString() : 'recently'}
+                      {r.resolvedAt ? ` • Completed ${new Date(r.resolvedAt).toLocaleDateString()}` : ''}
+                    </p>
+                  </div>
+                  <span
+                    className={`text-[10px] font-black px-2 py-0.5 rounded-full shrink-0 ${
+                      isSolved ? 'bg-emerald-100 text-emerald-800' : r.status === 'in_progress' ? 'bg-blue-100 text-blue-800' : 'bg-amber-100 text-amber-800'
+                    }`}
+                  >
+                    {(r.status || 'pending').replace('_', ' ').toUpperCase()}
+                  </span>
+                </div>
+
+                {r.images?.[0] && (
+                  <img src={r.images[0]} alt="Submitted evidence" className="w-full h-32 object-cover rounded-xl border border-zinc-100" />
+                )}
+
+                <WorkProgressSummary incident={r} expanded={isExpanded} />
+
+                {hasLogs && (
+                  <button
+                    type="button"
+                    onClick={() => setExpandedId(isExpanded ? null : (r._id || String(i)))}
+                    className="w-full py-1.5 rounded-lg bg-zinc-50 hover:bg-zinc-100 border border-zinc-200 text-[11px] font-bold text-zinc-700"
+                  >
+                    {isExpanded ? '▲ Hide Work History' : `▼ View Work Update History (${r.workLogs.length})`}
+                  </button>
+                )}
               </div>
-              <p className="text-[11px] text-zinc-400">{r.location?.address || 'Location provided'}</p>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
     </div>

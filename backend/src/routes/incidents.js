@@ -1,6 +1,7 @@
 const express = require('express');
 const Incident = require('../models/Incident');
 const Alert = require('../models/Alert');
+const User = require('../models/User');
 const auth = require('../middleware/auth');
 
 const router = express.Router();
@@ -235,18 +236,67 @@ router.post('/', auth, async (req, res) => {
 // PUT /api/incidents/:id (authority only)
 router.put('/:id', auth, auth.requireRole('police', 'ambulance', 'construction', 'admin'), async (req, res) => {
   try {
+    const existing = await Incident.findById(req.params.id);
+    if (!existing) return res.status(404).json({ message: 'Incident not found' });
+
     const allowed = {};
     if (req.body.status !== undefined) allowed.status = req.body.status;
     if (req.body.priority !== undefined) allowed.priority = req.body.priority;
     if (req.body.assignedTo !== undefined) allowed.assignedTo = req.body.assignedTo;
     if (req.body.notes !== undefined) allowed.notes = req.body.notes;
+    if (req.body.workReport !== undefined) allowed.workReport = String(req.body.workReport).trim();
+
+    if (req.body.progress !== undefined && !Number.isNaN(Number(req.body.progress))) {
+      allowed.progress = Math.max(0, Math.min(100, Math.round(Number(req.body.progress))));
+    } else if (allowed.status === 'resolved' || allowed.status === 'closed') {
+      allowed.progress = 100;
+    } else if (allowed.status === 'in_progress' && (existing.progress || 0) < 25) {
+      allowed.progress = 50;
+    }
+
+    if (allowed.progress === 100 && allowed.status === undefined && existing.status !== 'resolved' && existing.status !== 'closed') {
+      allowed.status = 'resolved';
+    }
     if (allowed.status === 'resolved' || allowed.status === 'closed') {
-      allowed.resolvedAt = req.body.resolvedAt || new Date();
+      allowed.resolvedAt = req.body.resolvedAt || existing.resolvedAt || new Date();
+    }
+
+    const updateOp = { $set: allowed };
+    const shouldLog =
+      req.body.workReport !== undefined ||
+      req.body.progress !== undefined ||
+      req.body.status !== undefined ||
+      req.body.notes !== undefined;
+
+    if (shouldLog) {
+      let updaterName = req.user.role ? req.user.role.toUpperCase() : 'Authority';
+      try {
+        const u = await User.findById(req.user.id).select('name role');
+        if (u?.name) updaterName = u.name;
+      } catch {}
+
+      const finalProgress = allowed.progress !== undefined ? allowed.progress : (existing.progress || 0);
+      const finalStatus = allowed.status || existing.status;
+      const logMessage =
+        allowed.workReport ||
+        allowed.notes ||
+        `Work progress ${finalProgress}% (${String(finalStatus).replace(/_/g, ' ')})`;
+
+      updateOp.$push = {
+        workLogs: {
+          message: logMessage,
+          progress: finalProgress,
+          status: finalStatus,
+          updatedByName: updaterName,
+          updatedByRole: req.user.role,
+          updatedAt: new Date(),
+        },
+      };
     }
 
     const incident = await Incident.findByIdAndUpdate(
       req.params.id,
-      { $set: allowed },
+      updateOp,
       { new: true, runValidators: true }
     )
       .populate('reportedBy', 'name role email phone')
@@ -256,7 +306,7 @@ router.put('/:id', auth, auth.requireRole('police', 'ambulance', 'construction',
     const io = req.app.get('io');
     if (io) {
       const rooms = CONSTRUCTION_ONLY_TYPES.includes(incident.type)
-        ? ['admin', 'construction']
+        ? ['admin', 'construction', 'user']
         : incident.type === 'accident' && !incident.ambulanceRequired
         ? ['admin', 'police', 'user']
         : ['admin', 'police', 'ambulance', 'construction', 'user', 'all'];

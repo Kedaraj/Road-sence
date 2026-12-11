@@ -1,7 +1,18 @@
 import { MapPin, Clock, Navigation, X, CheckCircle, Phone } from 'lucide-react';
 import { motion } from 'motion/react';
+import { WorkProgressEditor, WorkProgressSummary } from '../../WorkProgressEditor';
 
-export function IncidentPopup({ incident, onClose, onAccept }: { incident: any; onClose: () => void; onAccept: (id: string) => void }) {
+export function IncidentPopup({
+  incident,
+  onClose,
+  onAccept,
+  onUpdate,
+}: {
+  incident: any;
+  onClose: () => void;
+  onAccept: (id: string) => void;
+  onUpdate?: (id: string, data: { status?: string; progress?: number; workReport?: string }) => Promise<void> | void;
+}) {
   const isSolved = incident.status === 'resolved' || incident.status === 'closed';
   const openNav = () => {
     const { lat, lng } = incident.location || {};
@@ -49,6 +60,17 @@ export function IncidentPopup({ incident, onClose, onAccept }: { incident: any; 
             <button onClick={openNav} className="w-full py-3 bg-green-500 text-white rounded-xl font-bold text-sm flex items-center justify-center gap-2">
               <Navigation className="w-5 h-5" /> 🚑 Navigate to Location
             </button>
+          )}
+          <WorkProgressSummary incident={incident} expanded={true} />
+          {onUpdate && (
+            <WorkProgressEditor
+              incident={incident}
+              accentColor="red"
+              onSave={async (data) => {
+                await onUpdate(incident._id, data);
+                onClose();
+              }}
+            />
           )}
           {!isSolved && (
             <div className="grid grid-cols-2 gap-2">
