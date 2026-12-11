@@ -74,27 +74,34 @@ export function AmbulanceDashboard({ onLogout }: AmbulanceDashboardProps) {
   const [showBanner, setShowBanner] = useState(false);
   const user = api.getUser();
 
-  const fetchIncidents = async () => {
-    setLoading(true);
+  const fetchIncidents = async (quiet = false) => {
+    if (!quiet) setLoading(true);
     try {
       const d = await api.getIncidents();
       setIncidents(Array.isArray(d) ? d : d.incidents || d.data || []);
-    } catch { setIncidents([]); }
-    setLoading(false);
+    } catch { if (!quiet) setIncidents([]); }
+    if (!quiet) setLoading(false);
   };
 
-  useEffect(() => { fetchIncidents(); }, []);
+  useEffect(() => {
+    fetchIncidents();
+    const timer = setInterval(() => fetchIncidents(true), 10000);
+    return () => clearInterval(timer);
+  }, []);
 
   // Socket.IO real-time alerts
   useEffect(() => {
     const socket = api.createSocket();
-    socket.on('connect', () => socket.emit('join-role', 'ambulance'));
+    socket.on('connect', () => {
+      socket.emit('join-role', 'ambulance');
+      fetchIncidents(true);
+    });
     socket.on('incident-update', (data: any) => {
       if (data?.incident?.type === 'accident' && !data.incident.ambulanceRequired) {
         return;
       }
       if (data?.type === 'new' && data?.incident) {
-        fetchIncidents();
+        fetchIncidents(true);
         const needsAmbulance =
           !data.silent &&
           (data.incident.type === 'medical' ||
@@ -109,8 +116,15 @@ export function AmbulanceDashboard({ onLogout }: AmbulanceDashboardProps) {
           setTimeout(() => setShowBanner(false), 20000);
         }
       } else {
-        fetchIncidents();
+        fetchIncidents(true);
       }
+    });
+    socket.on('new-alert', (alert: any) => {
+      if (alert?.silent) return;
+      if (Array.isArray(alert?.targetRoles) && alert.targetRoles.length > 0 && !alert.targetRoles.includes('ambulance') && !alert.targetRoles.includes('all')) {
+        return;
+      }
+      fetchIncidents(true);
     });
     return () => { socket.disconnect(); };
   }, []);

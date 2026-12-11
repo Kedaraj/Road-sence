@@ -15,7 +15,7 @@ const alertSchema = new mongoose.Schema({
   },
   targetRoles: [{
     type: String,
-    enum: ['police', 'ambulance', 'construction', 'admin', 'all'],
+    enum: ['police', 'ambulance', 'construction', 'admin', 'user', 'all'],
   }],
   location: {
     lat: { type: Number },

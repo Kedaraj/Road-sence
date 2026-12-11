@@ -213,8 +213,8 @@ export function PoliceDashboard({ onLogout }: PoliceDashboardProps) {
   const [stats, setStats] = useState({ active: 0, assigned: 0, resolved: 0, total: 0 });
   const user = api.getUser();
 
-  const fetchIncidents = async () => {
-    setLoadingIncidents(true);
+  const fetchIncidents = async (quiet = false) => {
+    if (!quiet) setLoadingIncidents(true);
     try {
       const data = await api.getIncidents();
       const list = Array.isArray(data) ? data : data.incidents || data.data || [];
@@ -225,8 +225,8 @@ export function PoliceDashboard({ onLogout }: PoliceDashboardProps) {
         resolved: list.filter((i: any) => i.status === 'resolved' || i.status === 'closed').length,
         total: list.length,
       });
-    } catch { setIncidents([]); }
-    setLoadingIncidents(false);
+    } catch { if (!quiet) setIncidents([]); }
+    if (!quiet) setLoadingIncidents(false);
   };
 
   const [newAlertData, setNewAlertData] = useState<any>(null);
@@ -258,18 +258,23 @@ export function PoliceDashboard({ onLogout }: PoliceDashboardProps) {
     } catch {}
   };
 
-  useEffect(() => { fetchIncidents(); }, []);
+  useEffect(() => {
+    fetchIncidents();
+    const timer = setInterval(() => fetchIncidents(true), 10000);
+    return () => clearInterval(timer);
+  }, []);
 
   // Socket.IO: real-time alerts
   useEffect(() => {
     const socket = api.createSocket();
     socket.on('connect', () => {
       socket.emit('join-role', 'police');
+      fetchIncidents(true);
     });
 
     socket.on('incident-update', (data: any) => {
       if (data?.type === 'new' && data?.incident) {
-        fetchIncidents();
+        fetchIncidents(true);
         if (data.silent) {
           toast.info(`ℹ️ Silent Notice: ${data.incident.title || data.incident.type}`);
           return;
@@ -286,9 +291,11 @@ export function PoliceDashboard({ onLogout }: PoliceDashboardProps) {
         // Auto-hide banner after 15 seconds
         setTimeout(() => setShowAlertBanner(false), 15000);
       } else {
-        fetchIncidents();
+        fetchIncidents(true);
       }
     });
+
+    socket.on('new-alert', () => fetchIncidents(true));
 
     return () => { socket.disconnect(); };
   }, []);

@@ -50,23 +50,30 @@ export function AdminDashboard({ onLogout }: AdminDashboardProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [casesView, setCasesView] = useState<'incidents' | 'complaints'>('incidents');
 
-  const fetchAll = async () => {
-    setLoading(true);
-    try { const d = await api.getIncidents({ limit: '500' }); setIncidents(Array.isArray(d)?d:d.incidents||d.data||[]); } catch { setIncidents([]); }
-    try { const c = await api.getComplaints(); setComplaints(Array.isArray(c)?c:[]); } catch { setComplaints([]); }
-    try { const a = await api.getAlerts(); setAlerts(Array.isArray(a)?a:a.alerts||a.data||[]); } catch { setAlerts([]); }
-    try { const u = await api.getUsers(); setUsersList(Array.isArray(u)?u:[]); } catch { setUsersList([]); }
-    try { const l = await api.getActiveLocations(); setActiveLocs(Array.isArray(l)?l:[]); } catch { setActiveLocs([]); }
-    setLoading(false);
+  const fetchAll = async (quiet = false) => {
+    if (!quiet) setLoading(true);
+    try { const d = await api.getIncidents({ limit: '500' }); setIncidents(Array.isArray(d)?d:d.incidents||d.data||[]); } catch { if (!quiet) setIncidents([]); }
+    try { const c = await api.getComplaints(); setComplaints(Array.isArray(c)?c:[]); } catch { if (!quiet) setComplaints([]); }
+    try { const a = await api.getAlerts(); setAlerts(Array.isArray(a)?a:a.alerts||a.data||[]); } catch { if (!quiet) setAlerts([]); }
+    try { const u = await api.getUsers(); setUsersList(Array.isArray(u)?u:[]); } catch { if (!quiet) setUsersList([]); }
+    try { const l = await api.getActiveLocations(); setActiveLocs(Array.isArray(l)?l:[]); } catch { if (!quiet) setActiveLocs([]); }
+    if (!quiet) setLoading(false);
   };
-  useEffect(() => { fetchAll(); }, []);
+  useEffect(() => {
+    fetchAll();
+    const timer = setInterval(() => fetchAll(true), 12000);
+    return () => clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     const s = api.createSocket();
-    s.on('connect', () => s.emit('join-role','admin'));
+    s.on('connect', () => {
+      s.emit('join-role','admin');
+      fetchAll(true);
+    });
     s.on('incident-update', (d:any) => {
       if (d?.type === 'new' && d?.incident) {
-        fetchAll();
+        fetchAll(true);
         if (d.silent) {
           toast.info(`ℹ️ Silent Incident Log: ${d.incident.title || d.incident.type}`, { duration: 4000 });
         } else {
@@ -77,9 +84,10 @@ export function AdminDashboard({ onLogout }: AdminDashboardProps) {
           setTimeout(() => setShowBanner(false), 15000);
         }
       } else {
-        fetchAll();
+        fetchAll(true);
       }
     });
+    s.on('new-alert', () => fetchAll(true));
     return () => { s.disconnect(); };
   }, []);
 
