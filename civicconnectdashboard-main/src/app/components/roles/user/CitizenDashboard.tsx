@@ -676,7 +676,7 @@ function ReportsScreen({ setTab }: { setTab: (t: MainTab) => void }) {
         toast.success(
           ambulanceRequired
             ? "🚨 Dispatched to Traffic Police & Ambulance!"
-            : "🚔 Dispatched to Traffic Police (Silent notice to Citizens, Admin & Ambulance)"
+            : "🚔 Dispatched to Traffic Police (Silent notice to Admin & Citizens)"
         );
       } else {
         toast.success(`🚨 Dispatched to ${selectedCategory.authority}!`);
@@ -701,7 +701,7 @@ function ReportsScreen({ setTab }: { setTab: (t: MainTab) => void }) {
             {selectedType === "accident"
               ? ambulanceRequired
                 ? "Traffic Police & Ambulance Emergency"
-                : "Traffic Police (with silent notification to Citizens, Admin & Ambulance)"
+                : "Traffic Police (with silent notification to Admin & Citizens)"
               : selectedCategory.authority}
           </strong>.
         </p>
@@ -773,7 +773,7 @@ function ReportsScreen({ setTab }: { setTab: (t: MainTab) => void }) {
               <p className="text-[11px] text-zinc-500 leading-snug">
                 {ambulanceRequired
                   ? "Checked: Urgent dispatch will be sent to Ambulance Driver & Police."
-                  : "Unchecked: Urgent dispatch goes ONLY to Police; silent notice to Ambulance, Admin & Citizens."}
+                  : "Unchecked: Sent ONLY to Police (no message sent to Ambulance; silent notice to Admin & Citizens)."}
               </p>
             </div>
           </div>
@@ -796,7 +796,7 @@ function ReportsScreen({ setTab }: { setTab: (t: MainTab) => void }) {
             {selectedType === "accident"
               ? ambulanceRequired
                 ? "Traffic Police & Ambulance Emergency"
-                : "Traffic Police Only (Silent to Ambulance, Admin & Citizens)"
+                : "Traffic Police Only (Not sent to Ambulance)"
               : selectedCategory.authority}
           </div>
         </div>

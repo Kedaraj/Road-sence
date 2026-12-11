@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { Bell, User, BarChart3, TrendingUp, AlertTriangle, Car, Activity, Home, Map, FileText, MapPin, Navigation, X, CheckCircle, Shield, Users, Trash2, LogOut } from 'lucide-react';
+import { Bell, User, BarChart3, AlertTriangle, Home, Map, MapPin, X, Shield, Trash2, LogOut, Search, RefreshCw, FileText } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { toast } from 'sonner';
 import L from 'leaflet';
@@ -37,6 +37,7 @@ interface AdminDashboardProps {
 export function AdminDashboard({ onLogout }: AdminDashboardProps) {
   const [page, setPage] = useState('dashboard');
   const [incidents, setIncidents] = useState<any[]>([]);
+  const [complaints, setComplaints] = useState<any[]>([]);
   const [alerts, setAlerts] = useState<any[]>([]);
   const [usersList, setUsersList] = useState<any[]>([]);
   const [activeLocs, setActiveLocs] = useState<any[]>([]);
@@ -45,10 +46,14 @@ export function AdminDashboard({ onLogout }: AdminDashboardProps) {
   const [alertData, setAlertData] = useState<any>(null);
   const [showBanner, setShowBanner] = useState(false);
   const [filter, setFilter] = useState('all');
+  const [typeFilter, setTypeFilter] = useState('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [casesView, setCasesView] = useState<'incidents' | 'complaints'>('incidents');
 
   const fetchAll = async () => {
     setLoading(true);
-    try { const d = await api.getIncidents(); setIncidents(Array.isArray(d)?d:d.incidents||d.data||[]); } catch { setIncidents([]); }
+    try { const d = await api.getIncidents({ limit: '500' }); setIncidents(Array.isArray(d)?d:d.incidents||d.data||[]); } catch { setIncidents([]); }
+    try { const c = await api.getComplaints(); setComplaints(Array.isArray(c)?c:[]); } catch { setComplaints([]); }
     try { const a = await api.getAlerts(); setAlerts(Array.isArray(a)?a:a.alerts||a.data||[]); } catch { setAlerts([]); }
     try { const u = await api.getUsers(); setUsersList(Array.isArray(u)?u:[]); } catch { setUsersList([]); }
     try { const l = await api.getActiveLocations(); setActiveLocs(Array.isArray(l)?l:[]); } catch { setActiveLocs([]); }
@@ -79,12 +84,51 @@ export function AdminDashboard({ onLogout }: AdminDashboardProps) {
   }, []);
 
   const resolve = async (id:string) => { try { await api.updateIncident(id,{status:'resolved'}); toast.success('✅ Resolved!'); fetchAll(); } catch{toast.error('Failed');} };
+  const updateCase = async (id: string, data: { status?: string; priority?: string; notes?: string }) => {
+    try {
+      await api.updateIncident(id, data);
+      toast.success('✅ Case updated!');
+      fetchAll();
+    } catch {
+      toast.error('Failed to update case');
+    }
+  };
+  const updateComplaintStatus = async (id: string, status: string) => {
+    try {
+      await api.updateComplaint(id, { status });
+      toast.success(`✅ Complaint marked ${status}`);
+      fetchAll();
+    } catch {
+      toast.error('Failed to update complaint');
+    }
+  };
   const deleteInc = async (id:string) => { try { await api.deleteIncident(id); toast.success('🗑️ Deleted'); fetchAll(); } catch{toast.error('Failed');} };
 
   const open=incidents.filter(i=>i.status==='pending'||i.status==='open'||i.status==='active').length;
   const prog=incidents.filter(i=>i.status==='in_progress').length;
   const solved=incidents.filter(i=>i.status==='resolved'||i.status==='closed').length;
-  const filtered = filter==='all'?incidents:incidents.filter(i=>filter==='open'?(i.status==='pending'||i.status==='open'||i.status==='active'):filter==='resolved'?(i.status==='resolved'||i.status==='closed'):i.status===filter);
+  const filtered = incidents
+    .filter(i =>
+      filter === 'all'
+        ? true
+        : filter === 'open'
+        ? (i.status === 'pending' || i.status === 'open' || i.status === 'active')
+        : filter === 'resolved'
+        ? (i.status === 'resolved' || i.status === 'closed')
+        : i.status === filter
+    )
+    .filter(i => (typeFilter === 'all' ? true : i.type === typeFilter))
+    .filter(i => {
+      if (!searchQuery.trim()) return true;
+      const q = searchQuery.toLowerCase();
+      return (
+        (i.title || '').toLowerCase().includes(q) ||
+        (i.type || '').toLowerCase().includes(q) ||
+        (i.description || '').toLowerCase().includes(q) ||
+        (i.location?.address || '').toLowerCase().includes(q) ||
+        (i.reportedBy?.name || '').toLowerCase().includes(q)
+      );
+    });
 
   const policeCount = usersList.filter(u => u.role === 'police').length;
   const ambulanceCount = usersList.filter(u => u.role === 'ambulance').length;
@@ -93,7 +137,7 @@ export function AdminDashboard({ onLogout }: AdminDashboardProps) {
   const activeAlertsCount = alerts.filter(a => !a.isResolved).length;
   const criticalOpenCount = incidents.filter(i => (i.priority === 'critical' || i.priority === 'high') && i.status !== 'resolved' && i.status !== 'closed').length;
 
-  const tabs=[{id:'dashboard',icon:Home,label:'Home'},{id:'incidents',icon:AlertTriangle,label:'Incidents'},{id:'map',icon:Map,label:'Map'},{id:'analytics',icon:BarChart3,label:'Analytics'},{id:'profile',icon:User,label:'Profile'}];
+  const tabs=[{id:'dashboard',icon:Home,label:'Home'},{id:'incidents',icon:FileText,label:'Cases'},{id:'map',icon:Map,label:'Map'},{id:'analytics',icon:BarChart3,label:'Analytics'},{id:'profile',icon:User,label:'Profile'}];
 
   const renderPage = () => {
     if(page==='profile') return <ProfilePage onLogout={onLogout}/>;
@@ -105,45 +149,152 @@ export function AdminDashboard({ onLogout }: AdminDashboardProps) {
     );
     if(page==='incidents') return (
       <div className="p-4 pt-12 pb-28">
-        <div className="mb-4">
-          <h2 className="text-2xl font-black text-black tracking-tight">All Incidents</h2>
-          <p className="text-xs text-gray-500 mt-0.5">Manage & control all municipal and traffic incidents</p>
+        <div className="flex items-center justify-between mb-3">
+          <div>
+            <h2 className="text-2xl font-black text-black tracking-tight">All Reports &amp; Cases</h2>
+            <p className="text-xs text-gray-500 mt-0.5">Full administrative access to all incident cases &amp; citizen complaints</p>
+          </div>
+          <button
+            onClick={fetchAll}
+            className="p-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-black"
+            title="Refresh"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+          </button>
         </div>
-        <div className="flex gap-2 mb-4 overflow-x-auto no-scrollbar pb-1">
-          {['all','open','in_progress','resolved'].map(f=>(
-            <button key={f} onClick={()=>setFilter(f)} className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${filter===f?'bg-black text-white shadow-xs':'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}>
-              {f==='all'?`All (${incidents.length})`:f==='open'?`Open (${open})`:f==='in_progress'?`Progress (${prog})`:`Resolved (${solved})`}
-            </button>
-          ))}
+
+        {/* View Toggle: Incident Cases vs Citizen Complaints */}
+        <div className="flex gap-2 mb-3 bg-gray-100 p-1 rounded-2xl">
+          <button
+            onClick={() => setCasesView('incidents')}
+            className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all ${casesView === 'incidents' ? 'bg-black text-white shadow-xs' : 'text-gray-600'}`}
+          >
+            Incidents &amp; Cases ({incidents.length})
+          </button>
+          <button
+            onClick={() => setCasesView('complaints')}
+            className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all ${casesView === 'complaints' ? 'bg-black text-white shadow-xs' : 'text-gray-600'}`}
+          >
+            Complaints ({complaints.length})
+          </button>
         </div>
-        <div className="space-y-3">
-          {filtered.map((inc,i)=>{const s=inc.status==='resolved'||inc.status==='closed'; return(
-            <motion.div key={inc._id||i} initial={{opacity:0,y:10}} animate={{opacity:1,y:0}} transition={{delay:i*0.03}} onClick={()=>setSelected(inc)}
-              className={`rounded-2xl border p-3.5 cursor-pointer hover:shadow-md transition-all ${s?'bg-emerald-50/50 border-emerald-200/80':'bg-white border-gray-200'}`}>
-              <div className="flex items-start gap-3">
-                <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-base shrink-0 ${s?'bg-emerald-100 text-emerald-700':'bg-red-50 text-red-600'}`}>
-                  {s?'✅':inc.type==='accident'?'🚗':inc.type==='pothole'?'🕳️':inc.type==='construction'?'🚧':'📋'}
+
+        {casesView === 'incidents' ? (
+          <>
+            {/* Search Bar */}
+            <div className="relative mb-3">
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search cases by title, type, address, or reporter..."
+                className="w-full bg-gray-50 border border-gray-200 rounded-2xl pl-10 pr-4 py-2.5 text-xs font-medium text-black placeholder-gray-400 outline-none focus:border-black"
+              />
+            </div>
+
+            {/* Status Filter Pills */}
+            <div className="flex gap-2 mb-2.5 overflow-x-auto no-scrollbar pb-1">
+              {['all','open','in_progress','resolved'].map(f=>(
+                <button key={f} onClick={()=>setFilter(f)} className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${filter===f?'bg-black text-white shadow-xs':'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}>
+                  {f==='all'?`All (${incidents.length})`:f==='open'?`Open (${open})`:f==='in_progress'?`Progress (${prog})`:`Resolved (${solved})`}
+                </button>
+              ))}
+            </div>
+
+            {/* Type Filter Pills */}
+            <div className="flex gap-1.5 mb-4 overflow-x-auto no-scrollbar pb-1">
+              {['all','accident','traffic_jam','pothole','road_damage','waterlogging','illegal_parking','construction','medical'].map(t=>(
+                <button key={t} onClick={()=>setTypeFilter(t)} className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap capitalize transition-all border ${typeFilter===t?'bg-blue-600 text-white border-blue-600':'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'}`}>
+                  {t === 'all' ? 'All Types' : t.replace(/_/g, ' ')}
+                </button>
+              ))}
+            </div>
+
+            <div className="space-y-3">
+              {filtered.length === 0 && (
+                <div className="text-center py-10 bg-gray-50 rounded-2xl border border-gray-100 text-xs text-gray-400">
+                  No matching cases found.
                 </div>
-                <div className="flex-1 min-w-0">
+              )}
+              {filtered.map((inc,i)=>{const s=inc.status==='resolved'||inc.status==='closed'; return(
+                <motion.div key={inc._id||i} initial={{opacity:0,y:10}} animate={{opacity:1,y:0}} transition={{delay:i*0.02}} onClick={()=>setSelected(inc)}
+                  className={`rounded-2xl border p-3.5 cursor-pointer hover:shadow-md transition-all ${s?'bg-emerald-50/50 border-emerald-200/80':'bg-white border-gray-200'}`}>
+                  <div className="flex items-start gap-3">
+                    {inc.images?.[0] ? (
+                      <img src={inc.images[0]} alt="Evidence" className="w-11 h-11 rounded-xl object-cover shrink-0 border border-gray-100" />
+                    ) : (
+                      <div className={`w-11 h-11 rounded-xl flex items-center justify-center text-base shrink-0 ${s?'bg-emerald-100 text-emerald-700':'bg-red-50 text-red-600'}`}>
+                        {s?'✅':inc.type==='accident'?'🚗':inc.type==='pothole'?'🕳️':inc.type==='construction'?'🚧':'📋'}
+                      </div>
+                    )}
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <h4 className={`font-bold text-sm truncate ${s?'text-gray-700':'text-black'}`}>{inc.title||inc.type}</h4>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${s?'bg-emerald-100 text-emerald-700':inc.priority==='critical'||inc.priority==='high'?'bg-red-100 text-red-600':'bg-orange-100 text-orange-600'}`}>
+                          {s ? inc.status.toUpperCase() : (inc.priority||'medium').toUpperCase()}
+                        </span>
+                      </div>
+                      <p className="text-xs text-gray-500 mt-1 flex items-center gap-1 truncate">
+                        <MapPin className="w-3 h-3 text-gray-400 shrink-0"/>
+                        {inc.location?.address?.split(',')[0]||'Unknown'} • {inc.createdAt?new Date(inc.createdAt).toLocaleString():'Recently'}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                        <span className="text-[10px] font-semibold bg-gray-100 text-gray-600 px-2 py-0.5 rounded capitalize">
+                          {(inc.type || 'other').replace(/_/g, ' ')}
+                        </span>
+                        {inc.reportedBy?.name && (
+                          <span className="text-[10px] font-medium bg-blue-50 text-blue-700 px-2 py-0.5 rounded">
+                            By: {inc.reportedBy.name}
+                          </span>
+                        )}
+                        {inc.type === 'accident' && (
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${inc.ambulanceRequired ? 'bg-red-50 text-red-700' : 'bg-slate-100 text-slate-600'}`}>
+                            {inc.ambulanceRequired ? '🚑 Ambulance Req' : '🚔 Police Only'}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex gap-2 mt-3 pt-2 border-t border-gray-100" onClick={e=>e.stopPropagation()}>
+                    <button onClick={()=>setSelected(inc)} className="flex-1 py-2 bg-gray-100 hover:bg-gray-200 text-black rounded-xl text-xs font-bold transition-all">Manage Case</button>
+                    {!s && <button onClick={()=>resolve(inc._id)} className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white rounded-xl text-xs font-bold transition-all">✅ Resolve</button>}
+                    <button onClick={()=>deleteInc(inc._id)} className="py-2 px-3.5 bg-red-50 hover:bg-red-100 text-red-500 rounded-xl text-xs font-medium transition-colors" title="Delete"><Trash2 className="w-3.5 h-3.5"/></button>
+                  </div>
+                </motion.div>
+              );})}
+            </div>
+          </>
+        ) : (
+          <div className="space-y-3">
+            {complaints.length === 0 ? (
+              <div className="text-center py-10 bg-gray-50 rounded-2xl border border-gray-100 text-xs text-gray-400">
+                No citizen complaints recorded yet.
+              </div>
+            ) : (
+              complaints.map((c, i) => (
+                <div key={c._id || i} className="rounded-2xl border border-gray-200 bg-white p-3.5 space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <h4 className={`font-bold text-sm truncate ${s?'text-gray-700':'text-black'}`}>{inc.title||inc.type}</h4>
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${s?'bg-emerald-100 text-emerald-700':inc.priority==='high'?'bg-red-100 text-red-600':'bg-orange-100 text-orange-600'}`}>
-                      {s?'SOLVED':(inc.priority||'medium').toUpperCase()}
+                    <h4 className="font-bold text-sm text-black truncate">{c.title}</h4>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${c.status === 'resolved' ? 'bg-emerald-100 text-emerald-700' : 'bg-orange-100 text-orange-700'}`}>
+                      {c.status || 'pending'}
                     </span>
                   </div>
-                  <p className="text-xs text-gray-500 mt-1 flex items-center gap-1 truncate">
-                    <MapPin className="w-3 h-3 text-gray-400 shrink-0"/>
-                    {inc.location?.address?.split(',')[0]||'Unknown'} • {inc.createdAt?new Date(inc.createdAt).toLocaleDateString():'Recently'}
+                  <p className="text-xs text-gray-600">{c.description}</p>
+                  <p className="text-[11px] text-gray-400">
+                    Category: {c.category} • {c.location?.address || 'No address'} {c.reportedBy?.name ? `• By ${c.reportedBy.name}` : ''}
                   </p>
+                  {c.status !== 'resolved' && (
+                    <div className="flex gap-2 pt-1">
+                      <button onClick={() => updateComplaintStatus(c._id, 'in_progress')} className="flex-1 py-1.5 bg-blue-50 text-blue-700 rounded-lg text-xs font-bold">In Progress</button>
+                      <button onClick={() => updateComplaintStatus(c._id, 'resolved')} className="flex-1 py-1.5 bg-emerald-600 text-white rounded-lg text-xs font-bold">Resolve</button>
+                    </div>
+                  )}
                 </div>
-              </div>
-              {!s&&<div className="flex gap-2 mt-3 pt-2 border-t border-gray-100" onClick={e=>e.stopPropagation()}>
-                <button onClick={()=>resolve(inc._id)} className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white rounded-xl text-xs font-bold transition-all">✅ Resolve</button>
-                <button onClick={()=>deleteInc(inc._id)} className="py-2 px-3.5 bg-red-50 hover:bg-red-100 text-red-500 rounded-xl text-xs font-medium transition-colors" title="Delete"><Trash2 className="w-3.5 h-3.5"/></button>
-              </div>}
-            </motion.div>
-          );})}
-        </div>
+              ))
+            )}
+          </div>
+        )}
       </div>
     );
     if(page==='analytics') {
@@ -265,7 +416,7 @@ export function AdminDashboard({ onLogout }: AdminDashboardProps) {
           </div>
         </motion.div>
       )}</AnimatePresence>
-      <AnimatePresence>{selected&&<IncidentPopup incident={selected} onClose={()=>setSelected(null)} onResolve={resolve} onDelete={deleteInc}/>}</AnimatePresence>
+      <AnimatePresence>{selected&&<IncidentPopup incident={selected} onClose={()=>setSelected(null)} onResolve={resolve} onUpdate={updateCase} onDelete={deleteInc}/>}</AnimatePresence>
     </div>
   );
 }

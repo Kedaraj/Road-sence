@@ -16,11 +16,23 @@ router.get('/', auth, async (req, res) => {
       filter.reportedBy = req.user.id;
     }
 
+    // Ambulance drivers should NOT receive/see accidents where ambulance was not requested
+    if (req.user.role === 'ambulance') {
+      filter.$or = [
+        { type: { $ne: 'accident' } },
+        { type: 'accident', ambulanceRequired: true },
+        { assignedTo: req.user.id },
+      ];
+    }
+
+    const isAdmin = req.user.role === 'admin';
+    const maxLimit = isAdmin ? 500 : 200;
+
     const incidents = await Incident.find(filter)
       .sort({ createdAt: -1 })
-      .limit(Math.min(Number(req.query.limit) || 100, 200))
-      .populate('reportedBy', 'name role')
-      .populate('assignedTo', 'name role');
+      .limit(Math.min(Number(req.query.limit) || (isAdmin ? 500 : 100), maxLimit))
+      .populate('reportedBy', isAdmin ? 'name role email phone' : 'name role')
+      .populate('assignedTo', isAdmin ? 'name role email badge department' : 'name role');
 
     res.json(incidents);
   } catch (err) {
@@ -32,10 +44,19 @@ router.get('/', auth, async (req, res) => {
 // GET /api/incidents/:id
 router.get('/:id', auth, async (req, res) => {
   try {
+    const isAdmin = req.user.role === 'admin';
     const incident = await Incident.findById(req.params.id)
-      .populate('reportedBy', 'name role')
-      .populate('assignedTo', 'name role');
+      .populate('reportedBy', isAdmin ? 'name role email phone' : 'name role')
+      .populate('assignedTo', isAdmin ? 'name role email badge department' : 'name role');
     if (!incident) return res.status(404).json({ message: 'Incident not found' });
+    if (
+      req.user.role === 'ambulance' &&
+      incident.type === 'accident' &&
+      !incident.ambulanceRequired &&
+      String(incident.assignedTo?._id || incident.assignedTo || '') !== req.user.id
+    ) {
+      return res.status(403).json({ message: 'Not dispatched to ambulance' });
+    }
     res.json(incident);
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
@@ -82,17 +103,14 @@ router.post('/', auth, async (req, res) => {
 
     if (io) {
       if (isAccident) {
-        // Urgent dispatch to Police always; to Ambulance ONLY if ambulanceRequired === true
+        // Urgent dispatch to Police; to Ambulance ONLY when ambulanceRequired is true
         io.to('police').emit('incident-update', { type: 'new', incident, silent: false });
         if (ambulanceRequired) {
           io.to('ambulance').emit('incident-update', { type: 'new', incident, silent: false });
-        } else {
-          io.to('ambulance').emit('incident-update', { type: 'new', incident, silent: true });
         }
-        // Silent notifications to Admin and Citizens
+        // Silent notification to Admin and Citizens (not sent to 'all' if ambulanceRequired is false)
         io.to('admin').emit('incident-update', { type: 'new', incident, silent: true });
         io.to('user').emit('incident-update', { type: 'new', incident, silent: true });
-        io.to('all').emit('incident-update', { type: 'new', incident, silent: true });
       } else {
         if (targetRole && !(targetRole === 'construction' && isRoadBlock)) {
           io.to(targetRole).emit('incident-update', { type: 'new', incident, silent: false });
@@ -124,9 +142,10 @@ router.post('/', auth, async (req, res) => {
           ? ['ambulance']
           : ['police'];
 
+        // Notice: when isAccident && !ambulanceRequired, do NOT include 'ambulance' or 'all'
         const silentRoles = isAccident
-          ? (ambulanceRequired ? ['admin', 'user', 'all'] : ['admin', 'user', 'ambulance', 'all'])
-          : ['admin', 'user', 'all'].filter(r => !urgentRoles.includes(r));
+          ? ['admin', 'user']
+          : ['admin', 'user'].filter(r => !urgentRoles.includes(r));
 
         const targetRoles = Array.from(new Set([...urgentRoles, ...silentRoles]));
 
@@ -135,7 +154,7 @@ router.post('/', auth, async (req, res) => {
             ? (incident.title?.startsWith('🚧') ? incident.title : `🚧 ${incident.title}`)
             : `⚠️ ${incident.title || (incident.type ? incident.type.toUpperCase() : 'CIVIC REPORT')}`,
           message: isAccident && !ambulanceRequired
-            ? `${incident.description || 'Accident reported'} (Police dispatch only — Ambulance not requested)`
+            ? `${incident.description || 'Accident reported'} (Police dispatch only)`
             : incident.description || `${incident.type} reported at ${incident.location?.address || 'Unknown location'}`,
           type: isRoad ? 'traffic' : (isMedical || (isAccident && ambulanceRequired)) ? 'emergency' : 'warning',
           severity: incident.priority === 'critical' ? 'critical' : incident.priority === 'high' ? 'high' : 'medium',
@@ -179,12 +198,18 @@ router.put('/:id', auth, auth.requireRole('police', 'ambulance', 'construction',
       req.params.id,
       { $set: allowed },
       { new: true, runValidators: true }
-    );
+    )
+      .populate('reportedBy', 'name role email phone')
+      .populate('assignedTo', 'name role email badge department');
     if (!incident) return res.status(404).json({ message: 'Incident not found' });
 
     const io = req.app.get('io');
     if (io) {
-      ['admin', 'police', 'ambulance', 'construction', 'user', 'all'].forEach(room => {
+      const rooms =
+        incident.type === 'accident' && !incident.ambulanceRequired
+          ? ['admin', 'police', 'user']
+          : ['admin', 'police', 'ambulance', 'construction', 'user', 'all'];
+      rooms.forEach(room => {
         io.to(room).emit('incident-update', { type: 'update', incident });
       });
     }

@@ -91,6 +91,9 @@ export function AmbulanceDashboard({ onLogout }: AmbulanceDashboardProps) {
     socket.on('connect', () => socket.emit('join-role', 'ambulance'));
     socket.on('incident-update', (data: any) => {
       if (data?.type === 'new' && data?.incident) {
+        if (data.incident.type === 'accident' && !data.incident.ambulanceRequired) {
+          return;
+        }
         fetchIncidents();
         const needsAmbulance =
           !data.silent &&
@@ -104,8 +107,6 @@ export function AmbulanceDashboard({ onLogout }: AmbulanceDashboardProps) {
           setShowBanner(true);
           toast.error(`🚨 NEW EMERGENCY: ${data.incident.title || data.incident.type}\n📍 ${data.incident.location?.address || 'Unknown'}`, { duration: 8000 });
           setTimeout(() => setShowBanner(false), 20000);
-        } else {
-          toast.info(`ℹ️ Silent Notice: ${data.incident.title || data.incident.type} (Police dispatch only)`);
         }
       } else {
         fetchIncidents();
@@ -143,7 +144,7 @@ export function AmbulanceDashboard({ onLogout }: AmbulanceDashboardProps) {
     if (page === 'map') return (
       <div className="p-4 pt-14">
         <h2 className="text-2xl font-bold text-black mb-3">Emergency Map</h2>
-        <AmbulanceMap incidents={incidents} onSelect={setSelected} />
+        <AmbulanceMap incidents={ambulanceIncidents} onSelect={setSelected} />
         <div className="flex gap-3 mt-2 px-1">
           <div className="flex items-center gap-1"><div className="w-2.5 h-2.5 rounded-full bg-red-500" /><span className="text-[10px] text-gray-500">Critical</span></div>
           <div className="flex items-center gap-1"><div className="w-2.5 h-2.5 rounded-full bg-orange-500" /><span className="text-[10px] text-gray-500">Urgent</span></div>
@@ -155,7 +156,7 @@ export function AmbulanceDashboard({ onLogout }: AmbulanceDashboardProps) {
       <div className="p-4 pt-14 pb-28">
         <h2 className="text-2xl font-bold text-black mb-3">Emergency Alerts</h2>
         <div className="space-y-3">
-          {incidents.filter(i => i.status !== 'resolved').map((inc, i) => (
+          {ambulanceIncidents.filter(i => i.status !== 'resolved' && i.status !== 'closed').map((inc, i) => (
             <motion.div key={inc._id || i} initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.05 }}
               onClick={() => setSelected(inc)} className="bg-white rounded-xl p-4 border border-gray-200 cursor-pointer hover:shadow-md">
               <div className="flex items-start gap-3">
@@ -249,7 +250,7 @@ export function AmbulanceDashboard({ onLogout }: AmbulanceDashboardProps) {
           {/* Map */}
           <div>
             <div className="flex justify-between items-center mb-2"><h3 className="font-bold text-black flex items-center gap-2"><MapPin className="w-4 h-4 text-red-500" />Emergency Map</h3><button onClick={() => setPage('map')} className="text-xs font-bold text-black">Full Map →</button></div>
-            <AmbulanceMap incidents={incidents} onSelect={setSelected} />
+            <AmbulanceMap incidents={ambulanceIncidents} onSelect={setSelected} />
           </div>
 
           {/* Emergency Requests */}

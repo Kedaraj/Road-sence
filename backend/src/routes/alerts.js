@@ -11,9 +11,9 @@ router.get('/', auth, async (req, res) => {
     if (req.query.isResolved !== undefined) filter.isResolved = req.query.isResolved === 'true';
     if (req.query.severity) filter.severity = req.query.severity;
 
-    if (req.user.role === 'user') {
+    if (req.user.role !== 'admin') {
       filter.$or = [
-        { targetRoles: { $in: ['all', 'user'] } },
+        { targetRoles: { $in: ['all', req.user.role] } },
         { targetRoles: { $size: 0 } },
       ];
     }
