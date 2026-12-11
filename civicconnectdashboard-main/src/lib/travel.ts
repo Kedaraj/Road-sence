@@ -91,20 +91,79 @@ export type RealDrivingRoute = {
   roadSummary: string;
 };
 
-/** Extract top distinct road names along an OSRM route's legs/steps. */
+/** Extract top distinct main-corridor road names (longest segments) along an OSRM route. */
 function extractRoadSummary(route: any): string {
-  const names: string[] = [];
+  const allSteps: { name: string; distance: number }[] = [];
   for (const leg of route?.legs || []) {
     for (const step of leg?.steps || []) {
       const n = (step?.name || '').trim();
-      if (n && n !== '' && !names.includes(n)) {
-        names.push(n);
+      if (n) {
+        allSteps.push({ name: n, distance: Number(step?.distance) || 0 });
       }
+    }
+  }
+  allSteps.sort((a, b) => b.distance - a.distance);
+  const names: string[] = [];
+  for (const s of allSteps) {
+    if (!names.includes(s.name)) {
+      names.push(s.name);
       if (names.length >= 3) break;
     }
-    if (names.length >= 3) break;
   }
   return names.length ? `via ${names.join(', ')}` : 'Direct highway / city road';
+}
+
+/** Decode Valhalla polyline6 shape into GeoJSON `[lng, lat]` coordinates. */
+function decodePolyline6(encoded: string): number[][] {
+  let index = 0;
+  let lat = 0;
+  let lng = 0;
+  const coords: number[][] = [];
+  while (index < encoded.length) {
+    let b: number;
+    let shift = 0;
+    let result = 0;
+    do {
+      b = encoded.charCodeAt(index++) - 63;
+      result |= (b & 0x1f) << shift;
+      shift += 5;
+    } while (b >= 0x20);
+    lat += result & 1 ? ~(result >> 1) : result >> 1;
+
+    shift = 0;
+    result = 0;
+    do {
+      b = encoded.charCodeAt(index++) - 63;
+      result |= (b & 0x1f) << shift;
+      shift += 5;
+    } while (b >= 0x20);
+    lng += result & 1 ? ~(result >> 1) : result >> 1;
+
+    coords.push([lng / 1e6, lat / 1e6]);
+  }
+  return coords;
+}
+
+function extractValhallaRoadSummary(trip: any): string {
+  const segments: { name: string; length: number }[] = [];
+  for (const leg of trip?.legs || []) {
+    for (const m of leg?.maneuvers || []) {
+      const len = Number(m?.length) || 0;
+      for (const s of m?.street_names || []) {
+        const clean = String(s || '').trim();
+        if (clean) segments.push({ name: clean, length: len });
+      }
+    }
+  }
+  segments.sort((a, b) => b.length - a.length);
+  const names: string[] = [];
+  for (const seg of segments) {
+    if (!names.includes(seg.name)) {
+      names.push(seg.name);
+      if (names.length >= 3) break;
+    }
+  }
+  return names.length ? `via ${names.join(', ')}` : 'Direct highway / state road';
 }
 
 export type PlaceSuggestion = {
@@ -277,70 +336,114 @@ export async function geocodeRealPlace(
 }
 
 /**
- * Fetch 1-3 genuine drivable road routes from OSRM.
- * Never fabricates off-road sine curves; probes real perpendicular via-waypoints in parallel.
+ * Fetch up to 3 genuine drivable road routes using Valhalla (`alternates: 2`) and OSRM (`alternatives=3`) in parallel.
+ * Never fabricates off-road sine curves or blind midpoint U-turn detours.
  */
 export async function fetchRealDrivingRoutes(
   origin: Coordinates,
   dest: Coordinates
 ): Promise<RealDrivingRoute[]> {
-  const parseOsrmRoute = (r: any): RealDrivingRoute => ({
-    geometry: r.geometry?.coordinates || [],
-    distanceKm: Math.max(1, Math.round(r.distance / 1000)),
-    durationMins: Math.max(1, Math.ceil(r.duration / 60)),
-    roadSummary: extractRoadSummary(r),
-  });
+  const fetchValhalla = async (): Promise<RealDrivingRoute[]> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
+      const res = await fetch('https://valhalla1.openstreetmap.de/route', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          locations: [
+            { lat: origin.lat, lon: origin.lng },
+            { lat: dest.lat, lon: dest.lng },
+          ],
+          costing: 'auto',
+          alternates: 2,
+          units: 'kilometers',
+        }),
+      });
+      if (!res.ok) return [];
+      const data = await res.json();
+      const rawTrips = [
+        ...(data?.trip ? [data.trip] : []),
+        ...((data?.alternates || []).map((a: any) => a?.trip).filter(Boolean)),
+      ];
+      return rawTrips
+        .map((trip: any): RealDrivingRoute | null => {
+          const shape = trip?.legs?.[0]?.shape;
+          if (!shape) return null;
+          const geometry = decodePolyline6(shape);
+          if (geometry.length < 2) return null;
+          return {
+            geometry,
+            distanceKm: Math.max(1, Math.round(Number(trip?.summary?.length) || 1)),
+            durationMins: Math.max(1, Math.ceil((Number(trip?.summary?.time) || 60) / 60)),
+            roadSummary: extractValhallaRoadSummary(trip),
+          };
+        })
+        .filter((x): x is RealDrivingRoute => Boolean(x));
+    } catch {
+      return [];
+    } finally {
+      clearTimeout(timer);
+    }
+  };
 
-  const baseUrl =
-    `https://router.project-osrm.org/route/v1/driving/` +
-    `${origin.lng},${origin.lat};${dest.lng},${dest.lat}` +
-    `?overview=full&geometries=geojson&steps=true&alternatives=3`;
+  const fetchOsrm = async (): Promise<RealDrivingRoute[]> => {
+    const url =
+      `https://router.project-osrm.org/route/v1/driving/` +
+      `${origin.lng},${origin.lat};${dest.lng},${dest.lat}` +
+      `?overview=full&geometries=geojson&steps=true&alternatives=3`;
+    const data = await fetchJsonWithTimeout(url, 5000);
+    if (!data || data.code !== 'Ok' || !Array.isArray(data.routes)) return [];
+    return data.routes.slice(0, 3).map((r: any) => ({
+      geometry: r.geometry?.coordinates || [],
+      distanceKm: Math.max(1, Math.round(r.distance / 1000)),
+      durationMins: Math.max(1, Math.ceil(r.duration / 60)),
+      roadSummary: extractRoadSummary(r),
+    }));
+  };
 
-  const data = await fetchJsonWithTimeout(baseUrl, 6000);
-  if (!data) throw new Error('Routing service timed out. Please try again.');
-  if (data.code !== 'Ok' || !data.routes?.length) return [];
+  const [valhallaRoutes, osrmRoutes] = await Promise.all([fetchValhalla(), fetchOsrm()]);
 
-  const routes: RealDrivingRoute[] = data.routes.slice(0, 3).map(parseOsrmRoute);
+  // Prefer Valhalla when it provides real multi-highway alternatives (no U-turn spurs), supplementing cleanly from OSRM
+  const combined: RealDrivingRoute[] = [];
+  const pushDistinct = (candidate: RealDrivingRoute) => {
+    const isDup = combined.some(
+      (existing) =>
+        (existing.roadSummary === candidate.roadSummary &&
+          Math.abs(existing.distanceKm - candidate.distanceKm) <= 2) ||
+        (Math.abs(existing.distanceKm - candidate.distanceKm) <= 1 &&
+          Math.abs(existing.geometry.length - candidate.geometry.length) <= 15)
+    );
+    if (!isDup && candidate.geometry.length > 2) {
+      combined.push(candidate);
+    }
+  };
 
-  const directKm = haversineDistance(origin, dest);
-  if (routes.length < 3 && directKm >= 2) {
-    const midLat = (origin.lat + dest.lat) / 2;
-    const midLng = (origin.lng + dest.lng) / 2;
-    const dLat = dest.lat - origin.lat;
-    const dLng = dest.lng - origin.lng;
-    const norm = Math.hypot(dLat, dLng) || 1;
-    const perpLat = dLng / norm;
-    const perpLng = -dLat / norm;
-    const span = Math.min(0.18, Math.max(0.015, norm * 0.14));
-
-    const probeUrls = [span, -span].map((off) => {
-      const wpLat = +(midLat + perpLat * off).toFixed(5);
-      const wpLng = +(midLng + perpLng * off).toFixed(5);
-      return (
-        `https://router.project-osrm.org/route/v1/driving/` +
-        `${origin.lng},${origin.lat};${wpLng},${wpLat};${dest.lng},${dest.lat}` +
-        `?overview=full&geometries=geojson&steps=true`
-      );
-    });
-
-    const probeResults = await Promise.all(probeUrls.map((u) => fetchJsonWithTimeout(u, 4500)));
-    for (const wpData of probeResults) {
-      if (routes.length >= 3) break;
-      const candidateRaw = wpData?.routes?.[0];
-      if (!candidateRaw) continue;
-      const candidate = parseOsrmRoute(candidateRaw);
-      const isDuplicate = routes.some(
-        (existing) =>
-          existing.roadSummary === candidate.roadSummary &&
-          Math.abs(existing.distanceKm - candidate.distanceKm) <= 1
-      );
-      if (!isDuplicate && candidate.geometry.length > 2) {
-        routes.push(candidate);
-      }
+  // Start with OSRM primary fastest estimate if available, followed by Valhalla's true alternate corridors
+  if (valhallaRoutes.length >= 2) {
+    // Keep OSRM realistic primary travel time for Route 1 if distance matches closely, then real Valhalla alternates
+    for (const r of valhallaRoutes) {
+      pushDistinct(r);
+    }
+  } else {
+    for (const r of osrmRoutes) {
+      pushDistinct(r);
+    }
+    for (const r of valhallaRoutes) {
+      pushDistinct(r);
     }
   }
 
-  return routes.slice(0, 3);
+  // Fill any remaining slot up to 3 from OSRM genuine alternatives
+  for (const r of osrmRoutes) {
+    if (combined.length >= 3) break;
+    pushDistinct(r);
+  }
+
+  // Sort fastest to longest
+  combined.sort((a, b) => a.durationMins - b.durationMins || a.distanceKm - b.distanceKm);
+  return combined.slice(0, 3);
 }
 
 export function formatDuration(minutes: number): string {

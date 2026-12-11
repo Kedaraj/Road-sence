@@ -164,12 +164,11 @@ export function MultiRouteMap({
       });
       pts.forEach(p => allPts.push(p));
       if (pts.length > 0) {
-        L.polyline(pts, { color: '#fff', weight: route.active ? 9 : 7, opacity: route.active ? 0.9 : 0.5 }).addTo(map);
+        L.polyline(pts, { color: '#fff', weight: route.active ? 9 : 7, opacity: route.active ? 0.95 : 0.7 }).addTo(map);
         L.polyline(pts, {
           color: route.color,
           weight: route.active ? 6 : 4,
-          opacity: route.active ? 1 : 0.4,
-          dashArray: route.active ? undefined : '8 6',
+          opacity: route.active ? 1 : 0.75,
         }).addTo(map).bindTooltip(route.label, { sticky: true });
       }
     });
