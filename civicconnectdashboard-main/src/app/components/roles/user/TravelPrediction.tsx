@@ -10,7 +10,8 @@ import {
   weatherLabel,
   routeReports,
   isRoadClosure,
-  haversineDistance,
+  geocodeRealPlace,
+  fetchRealDrivingRoutes,
   type Coordinates,
   type RouteReport,
 } from '../../../../lib/travel';
@@ -30,6 +31,7 @@ type SingleRoute = {
   geometry: number[][];
   distanceKm: number;
   baseMinutes: number;
+  roadSummary: string;
   mileage: VehicleMileage;
   departures: ReturnType<typeof departureEstimates>;
   reports: { id: string; title: string; type: string; closure: boolean; lat?: number; lng?: number }[];
@@ -84,22 +86,15 @@ async function readJson(url: string) {
 }
 
 async function locate(name: string) {
-  const res = await readJson(
-    `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=1&language=en&format=json`
-  );
-  const place = res.results?.[0];
-  if (!place) throw new Error(`Could not find "${name}". Check spelling or enter a major city/town.`);
-  return {
-    lat: place.latitude as number,
-    lng: place.longitude as number,
-    name: [place.name, place.admin1, place.country].filter(Boolean).join(', '),
-  };
+  const hit = await geocodeRealPlace(name);
+  if (!hit) throw new Error(`Could not find "${name}". Enter a clearer road, landmark, or city name.`);
+  return hit;
 }
 
 // ─── Main component ────────────────────────────────────────────────────────────
 export function TravelPrediction({ onBack }: { onBack: () => void }) {
   const [from, setFrom] = useState('');
-  const [to, setTo] = useState('Hubballi');
+  const [to, setTo] = useState('');
   const [date, setDate] = useState(localDate);
   const [useGPS, setUseGPS] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -109,22 +104,14 @@ export function TravelPrediction({ onBack }: { onBack: () => void }) {
 
   async function predict(originInput: string, destInput: string, travelDate: string, gpsOrigin?: Coordinates) {
     const [originPoint, destPoint] = await Promise.all([
-      gpsOrigin ? Promise.resolve({ ...gpsOrigin, name: 'Current GPS Location' }) : locate(originInput || 'Belagavi'),
+      gpsOrigin ? Promise.resolve({ ...gpsOrigin, name: 'Current GPS Location' }) : locate(originInput),
       locate(destInput),
     ]);
 
-    // OSRM: request up to 3 route alternatives
-    const osrmUrl =
-      `https://router.project-osrm.org/route/v1/driving/${originPoint.lng},${originPoint.lat};${destPoint.lng},${destPoint.lat}` +
-      `?overview=full&geometries=geojson&steps=false&alternatives=true`;
+    const realRoutes = await fetchRealDrivingRoutes(originPoint, destPoint);
+    if (!realRoutes.length) throw new Error('No driving route found between these locations.');
 
-    const routing = await readJson(osrmUrl);
-    if (routing.code !== 'Ok' || !routing.routes?.length) throw new Error('No driving route found between these locations.');
-
-    const rawRoutes = routing.routes.slice(0, 3);
-
-    // Mid-route sample for weather
-    const middle = rawRoutes[0].geometry.coordinates[Math.floor(rawRoutes[0].geometry.coordinates.length / 2)] || [originPoint.lng, originPoint.lat];
+    const middle = realRoutes[0].geometry[Math.floor(realRoutes[0].geometry.length / 2)] || [originPoint.lng, originPoint.lat];
     const samples = [
       originPoint,
       { lat: middle[1], lng: middle[0], name: 'Midway Corridor' },
@@ -150,10 +137,10 @@ export function TravelPrediction({ onBack }: { onBack: () => void }) {
       return {
         name: sample.name,
         available: day >= 0,
-        condition: day >= 0 ? weatherLabel(daily.weather_code[day]) : 'Clear / Seasonable',
-        high: day >= 0 ? daily.temperature_2m_max[day] : 31,
-        low: day >= 0 ? daily.temperature_2m_min[day] : 21,
-        rain: day >= 0 ? daily.precipitation_probability_max[day] : 10,
+        condition: day >= 0 ? weatherLabel(daily.weather_code[day]) : 'Unavailable',
+        high: day >= 0 ? daily.temperature_2m_max[day] : null,
+        low: day >= 0 ? daily.temperature_2m_min[day] : null,
+        rain: day >= 0 ? daily.precipitation_probability_max[day] : null,
       };
     });
 
@@ -170,27 +157,25 @@ export function TravelPrediction({ onBack }: { onBack: () => void }) {
 
     const ROUTE_CONFIGS = [
       { label: '🔵 Fastest',      tag: 'fastest',  color: '#2563EB' },
-      { label: '🟢 Balanced',     tag: 'balanced', color: '#16A34A' },
-      { label: '🟡 Eco-Friendly', tag: 'eco',      color: '#CA8A04' },
+      { label: '🟢 Alternate 1',  tag: 'balanced', color: '#16A34A' },
+      { label: '🟡 Alternate 2',  tag: 'eco',      color: '#CA8A04' },
     ];
 
-    const routes: SingleRoute[] = rawRoutes.map((r: any, idx: number) => {
+    const routes: SingleRoute[] = realRoutes.map((r, idx) => {
       const cfg = ROUTE_CONFIGS[idx] || ROUTE_CONFIGS[0];
-      const geo: number[][] = r.geometry.coordinates;
-      const distKm = Math.round(r.distance / 1000);
-      const baseMins = Math.ceil(r.duration / 60);
-      const matched = routeReports(unifiedReports, geo);
+      const matched = routeReports(unifiedReports, r.geometry);
       const hasConstruction = matched.some(rep => isRoadClosure(rep));
 
       return {
         label: cfg.label,
         tag: cfg.tag,
         color: cfg.color,
-        geometry: geo,
-        distanceKm: distKm,
-        baseMinutes: baseMins,
-        mileage: computeMileage(distKm, cfg.tag),
-        departures: departureEstimates(baseMins, maxRain),
+        geometry: r.geometry,
+        distanceKm: r.distanceKm,
+        baseMinutes: r.durationMins,
+        roadSummary: r.roadSummary,
+        mileage: computeMileage(r.distanceKm, cfg.tag),
+        departures: departureEstimates(r.durationMins, maxRain),
         reports: matched.map(rep => ({
           id: rep.id,
           title: rep.title,
@@ -202,62 +187,6 @@ export function TravelPrediction({ onBack }: { onBack: () => void }) {
         hasConstruction,
       };
     });
-
-    // If OSRM only returned 1 or 2 routes, synthesise distinct alternative routes with curved offset
-    if (routes.length < 3) {
-      const base = routes[0];
-      const coords = base.geometry;
-      const len = coords.length;
-      const dLng = destPoint.lng - originPoint.lng;
-      const dLat = destPoint.lat - originPoint.lat;
-      const norm = Math.hypot(dLng, dLat) || 1;
-      const perpLng = -dLat / norm;
-      const perpLat = dLng / norm;
-
-      if (routes.length < 2) {
-        const balancedGeo = coords.map(([lng, lat], idx) => {
-          const t = idx / Math.max(1, len - 1);
-          const arc = Math.sin(t * Math.PI);
-          const offset = 0.012 * arc;
-          return [lng + perpLng * offset, lat + perpLat * offset];
-        });
-        const dist = Math.round(base.distanceKm * 1.06);
-        const mins = Math.ceil(base.baseMinutes * 1.12);
-        routes.push({
-          ...base,
-          label: ROUTE_CONFIGS[1].label,
-          tag: ROUTE_CONFIGS[1].tag,
-          color: ROUTE_CONFIGS[1].color,
-          geometry: balancedGeo,
-          distanceKm: dist,
-          baseMinutes: mins,
-          departures: departureEstimates(mins, maxRain),
-          mileage: computeMileage(dist, ROUTE_CONFIGS[1].tag),
-        });
-      }
-
-      if (routes.length < 3) {
-        const ecoGeo = coords.map(([lng, lat], idx) => {
-          const t = idx / Math.max(1, len - 1);
-          const arc = Math.sin(t * Math.PI);
-          const offset = -0.015 * arc;
-          return [lng + perpLng * offset, lat + perpLat * offset];
-        });
-        const dist = Math.round(base.distanceKm * 1.12);
-        const mins = Math.ceil(base.baseMinutes * 1.20);
-        routes.push({
-          ...base,
-          label: ROUTE_CONFIGS[2].label,
-          tag: ROUTE_CONFIGS[2].tag,
-          color: ROUTE_CONFIGS[2].color,
-          geometry: ecoGeo,
-          distanceKm: dist,
-          baseMinutes: mins,
-          departures: departureEstimates(mins, maxRain),
-          mileage: computeMileage(dist, ROUTE_CONFIGS[2].tag),
-        });
-      }
-    }
 
     return {
       origin: originPoint.name,
@@ -274,6 +203,14 @@ export function TravelPrediction({ onBack }: { onBack: () => void }) {
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (loading) return;
+    if (!useGPS && !from.trim()) {
+      setError('Enter a starting road/city or enable "Use live GPS location".');
+      return;
+    }
+    if (!to.trim()) {
+      setError('Enter a destination.');
+      return;
+    }
     setError(''); setResult(null); setLoading(true); setActiveRoute(0);
 
     try {
@@ -313,7 +250,7 @@ export function TravelPrediction({ onBack }: { onBack: () => void }) {
           </div>
           <div>
             <h2 className="text-2xl font-black text-black">AI Travel Prediction</h2>
-            <p className="text-xs text-zinc-400">3 route alternatives · mileage · weather · construction alerts</p>
+            <p className="text-xs text-zinc-400">Real driving roads on Google Map · mileage · weather · construction alerts</p>
           </div>
         </div>
 
@@ -360,8 +297,8 @@ export function TravelPrediction({ onBack }: { onBack: () => void }) {
             className="w-full py-3.5 bg-black hover:bg-zinc-800 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
           >
             {loading
-              ? <><Loader2 className="animate-spin" size={16} /> Computing 3 Routes &amp; Mileage…</>
-              : <><Sparkles size={16} className="text-yellow-400" /> Predict Journey — 3 Routes <ArrowRight size={16} /></>
+              ? <><Loader2 className="animate-spin" size={16} /> Computing Real Roads &amp; Mileage…</>
+              : <><Sparkles size={16} className="text-yellow-400" /> Predict Real Driving Routes <ArrowRight size={16} /></>
             }
           </button>
         </form>
@@ -374,7 +311,7 @@ export function TravelPrediction({ onBack }: { onBack: () => void }) {
               <h3 className="font-black text-sm text-black mb-3 flex items-center gap-2">
                 <MapPin size={16} className="text-blue-600" /> {result.origin} → {result.destination}
               </h3>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${result.routes.length}, minmax(0, 1fr))` }}>
                 {result.routes.map((r, i) => (
                   <button key={i} onClick={() => setActiveRoute(i)}
                     className={`rounded-xl px-2 py-2.5 text-xs font-bold border transition-all text-center ${i === activeRoute
@@ -386,16 +323,17 @@ export function TravelPrediction({ onBack }: { onBack: () => void }) {
                     <div className="text-base mb-0.5">{r.label.split(' ')[0]}</div>
                     <div className="truncate">{r.label.split(' ').slice(1).join(' ')}</div>
                     <div className="text-[10px] mt-0.5 opacity-80">{r.distanceKm} km · {formatDuration(r.baseMinutes)}</div>
+                    <div className="text-[9px] mt-0.5 opacity-70 truncate">{r.roadSummary}</div>
                     {r.hasConstruction && <div className="text-[9px] mt-0.5 text-amber-400">⚠️ Construction</div>}
                   </button>
                 ))}
               </div>
             </div>
 
-            {/* Map — all 3 routes, active highlighted */}
+            {/* Map — all real driving routes on Google Maps */}
             <div>
               <div className="flex items-center justify-between mb-2">
-                <p className="text-xs font-black text-zinc-500 uppercase tracking-wider">🗺️ 3 Route Alternatives</p>
+                <p className="text-xs font-black text-zinc-500 uppercase tracking-wider">🗺️ Real Driving Roads ({result.routes.length})</p>
                 <div className="flex gap-3 text-[10px] text-zinc-500">
                   {result.routes.map((r, i) => (
                     <span key={i} className="flex items-center gap-1">

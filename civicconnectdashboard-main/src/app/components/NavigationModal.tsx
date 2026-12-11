@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Clock, LocateFixed, MapPin, Navigation, Route, X, ExternalLink } from 'lucide-react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { geocodeRealPlace } from '../../lib/travel';
 
 export interface NavigateTarget {
   lat?: number | string | null;
@@ -90,16 +91,11 @@ export function NavigationModal() {
 
       if (!Number.isFinite(destLat) || !Number.isFinite(destLng)) {
         if (target.address) {
-          try {
-            const gRes = await fetch(
-              `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(target.address)}&format=json&limit=1`
-            );
-            const gData = await gRes.json();
-            if (gData?.[0]) {
-              destLat = Number(gData[0].lat);
-              destLng = Number(gData[0].lon);
-            }
-          } catch {}
+          const hit = await geocodeRealPlace(target.address);
+          if (hit) {
+            destLat = hit.lat;
+            destLng = hit.lng;
+          }
         }
       }
 
@@ -264,16 +260,10 @@ export function NavigationModal() {
 
   const handleSetCustomOrigin = async () => {
     if (!customStart.trim()) return;
-    try {
-      const r = await fetch(
-        `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(customStart.trim())}&count=1&language=en&format=json`
-      );
-      const d = await r.json();
-      const p = d.results?.[0];
-      if (p) {
-        setOrigin({ lat: p.latitude, lng: p.longitude, label: [p.name, p.admin1].filter(Boolean).join(', ') });
-      }
-    } catch {}
+    const hit = await geocodeRealPlace(customStart.trim());
+    if (hit) {
+      setOrigin({ lat: hit.lat, lng: hit.lng, label: hit.name });
+    }
   };
 
   if (!target) return null;

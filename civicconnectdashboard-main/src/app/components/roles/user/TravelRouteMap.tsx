@@ -43,9 +43,9 @@ export function TravelRouteMap({ geometry, origin, destination, originName, dest
       const surface = '#FFFFFF';
       const destinationColor = '#EF4444';
 
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-        attribution: '&copy; OpenStreetMap contributors',
+      L.tileLayer('https://mt{s}.google.com/vt/lyrs=m,traffic&x={x}&y={y}&z={z}', {
+        subdomains: ['0', '1', '2', '3'],
+        maxZoom: 20,
       }).addTo(map);
 
       const points: [number, number][] = geometry.flatMap((point) => {
@@ -149,8 +149,9 @@ export function MultiRouteMap({
     const map = L.map(element, { scrollWheelZoom: false });
     mapRef.current = map;
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19, attribution: '&copy; OpenStreetMap contributors',
+    L.tileLayer('https://mt{s}.google.com/vt/lyrs=m,traffic&x={x}&y={y}&z={z}', {
+      subdomains: ['0', '1', '2', '3'],
+      maxZoom: 20,
     }).addTo(map);
 
     const allPts: [number, number][] = [[origin.lat, origin.lng], [destination.lat, destination.lng]];

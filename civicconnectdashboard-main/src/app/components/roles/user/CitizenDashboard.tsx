@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { api, formatIssueType, getWorkProgress } from "../../../../api";
+import { api, formatIssueType, getWorkProgress, openDirections } from "../../../../api";
+import { geocodeRealPlace, fetchRealDrivingRoutes, type RealDrivingRoute } from "../../../../lib/travel";
 import { WorkProgressSummary } from "../../WorkProgressEditor";
 import {
   AlertTriangle, AlertCircle, Bell, Car, MapPin, Navigation2, Map as MapIcon,
@@ -1115,76 +1116,8 @@ function AIPredictionScreen({ setTab }: { setTab: (t: MainTab) => void }) {
   return <TravelPrediction onBack={() => setTab("home")} />;
 }
 
-// ─── 7. Smart Route Finder — Free-text geocoded locations with OSRM real routing ──
-type OSRMRoute = { geometry: number[][]; distanceKm: number; durationMins: number };
-
-async function geocodePlace(query: string): Promise<{ lat: number; lng: number; name: string } | null> {
-  try {
-    const r = await fetch(
-      `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=1&language=en&format=json`
-    );
-    const d = await r.json();
-    const p = d.results?.[0];
-    if (!p) return null;
-    return { lat: p.latitude, lng: p.longitude, name: [p.name, p.admin1].filter(Boolean).join(', ') };
-  } catch { return null; }
-}
-
-async function fetchOSRMRoutes(
-  fromLat: number, fromLng: number, toLat: number, toLng: number
-): Promise<OSRMRoute[]> {
-  const url = `https://router.project-osrm.org/route/v1/driving/${fromLng},${fromLat};${toLng},${toLat}?overview=full&geometries=geojson&alternatives=true`;
-  const res = await fetch(url);
-  const data = await res.json();
-  if (data.code !== 'Ok' || !data.routes?.length) return [];
-  const fetched: OSRMRoute[] = data.routes.slice(0, 3).map((r: any) => ({
-    geometry: r.geometry.coordinates as number[][],
-    distanceKm: Math.round(r.distance / 1000),
-    durationMins: Math.ceil(r.duration / 60),
-  }));
-
-  // Ensure 2 or 3 distinct routes are ALWAYS visible at the same time on the map
-  if (fetched.length < 3) {
-    const base = fetched[0];
-    const coords = base.geometry;
-    const len = coords.length;
-    const dLng = toLng - fromLng;
-    const dLat = toLat - fromLat;
-    const norm = Math.hypot(dLng, dLat) || 1;
-    const perpLng = -dLat / norm;
-    const perpLat = dLng / norm;
-
-    if (fetched.length < 2) {
-      const balancedGeo = coords.map(([lng, lat], idx) => {
-        const t = idx / Math.max(1, len - 1);
-        const arc = Math.sin(t * Math.PI);
-        const offset = 0.012 * arc;
-        return [lng + perpLng * offset, lat + perpLat * offset];
-      });
-      fetched.push({
-        geometry: balancedGeo,
-        distanceKm: Math.round(base.distanceKm * 1.06),
-        durationMins: Math.ceil(base.durationMins * 1.12),
-      });
-    }
-
-    if (fetched.length < 3) {
-      const ecoGeo = coords.map(([lng, lat], idx) => {
-        const t = idx / Math.max(1, len - 1);
-        const arc = Math.sin(t * Math.PI);
-        const offset = -0.015 * arc;
-        return [lng + perpLng * offset, lat + perpLat * offset];
-      });
-      fetched.push({
-        geometry: ecoGeo,
-        distanceKm: Math.round(base.distanceKm * 1.12),
-        durationMins: Math.ceil(base.durationMins * 1.20),
-      });
-    }
-  }
-
-  return fetched;
-}
+// ─── 7. Smart Route Finder — Real geocoded locations with OSRM real road routing ──
+type OSRMRoute = RealDrivingRoute;
 
 // ─── Vehicle Details Type ─────────────────────────────────────────────────────
 type VehicleDetails = {
@@ -1214,7 +1147,7 @@ function SmartRouteMap({ routes, fromCoord, toCoord, fromName, toName, activeIdx
 
     const map = L.map(mapRef.current, { zoomControl: true, attributionControl: false });
     mapObj.current = map;
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map);
+    L.tileLayer('https://mt{s}.google.com/vt/lyrs=m,traffic&x={x}&y={y}&z={z}', { subdomains: ['0', '1', '2', '3'], maxZoom: 20 }).addTo(map);
 
     const allPts: [number, number][] = [[fromCoord.lat, fromCoord.lng], [toCoord.lat, toCoord.lng]];
 
@@ -1532,15 +1465,15 @@ function RouteDirectionScreen({ setTab }: { setTab: (t: MainTab) => void }) {
         );
         origin = { lat: pos.coords.latitude, lng: pos.coords.longitude, name: 'My Location (GPS)' };
       } else {
-        const o = await geocodePlace(fromText);
-        if (!o) throw new Error(`Could not find "${fromText}". Try a city or landmark name.`);
+        const o = await geocodeRealPlace(fromText);
+        if (!o) throw new Error(`Could not find "${fromText}". Try a road, landmark, or city name.`);
         origin = o;
       }
 
-      const dest = await geocodePlace(toText);
-      if (!dest) throw new Error(`Could not find "${toText}". Try a city or landmark name.`);
+      const dest = await geocodeRealPlace(toText);
+      if (!dest) throw new Error(`Could not find "${toText}". Try a road, landmark, or city name.`);
 
-      const r = await fetchOSRMRoutes(origin.lat, origin.lng, dest.lat, dest.lng);
+      const r = await fetchRealDrivingRoutes(origin, dest);
       if (!r.length) throw new Error('No route found. Check your locations and try again.');
 
       setFromCoord({ lat: origin.lat, lng: origin.lng });
@@ -1660,6 +1593,7 @@ function RouteDirectionScreen({ setTab }: { setTab: (t: MainTab) => void }) {
                   <div className="mt-1.5 space-y-0.5">
                     <div className="text-[11px] font-black">{r.distanceKm} km</div>
                     <div className="text-[10px] opacity-80">{r.durationMins} min</div>
+                    <div className="text-[9px] opacity-70 truncate">{r.roadSummary}</div>
                   </div>
                   {i === activeIdx && <div className="mt-1 text-[9px] opacity-70">▼ Details below</div>}
                 </button>
@@ -1671,8 +1605,8 @@ function RouteDirectionScreen({ setTab }: { setTab: (t: MainTab) => void }) {
           {active && (
             <div className="space-y-3">
               <div className="bg-zinc-50 border border-zinc-200 rounded-2xl p-3">
-                <p className="text-[9px] text-zinc-400 font-black uppercase tracking-wider mb-2">{ROUTE_CONFIGS[activeIdx]?.label} — Route Details</p>
-                <div className="grid grid-cols-3 gap-2 text-center">
+                <p className="text-[9px] text-zinc-400 font-black uppercase tracking-wider mb-1">{ROUTE_CONFIGS[activeIdx]?.label} — {active.roadSummary}</p>
+                <div className="grid grid-cols-3 gap-2 text-center mb-2.5">
                   <div>
                     <div className="text-sm font-black text-black">📏 {active.distanceKm} km</div>
                     <div className="text-[9px] text-zinc-400 uppercase tracking-wide">Distance</div>
@@ -1682,10 +1616,17 @@ function RouteDirectionScreen({ setTab }: { setTab: (t: MainTab) => void }) {
                     <div className="text-[9px] text-zinc-400 uppercase tracking-wide">Travel Time</div>
                   </div>
                   <div>
-                    <div className="text-sm font-black text-black">🛣️ {ROUTE_CONFIGS[activeIdx]?.desc?.split(' · ')[0]}</div>
-                    <div className="text-[9px] text-zinc-400 uppercase tracking-wide">Type</div>
+                    <div className="text-sm font-black text-black">🛣️ Real Road</div>
+                    <div className="text-[9px] text-zinc-400 uppercase tracking-wide">OSRM Verified</div>
                   </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => openDirections({ lat: toCoord.lat, lng: toCoord.lng, address: toName })}
+                  className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5"
+                >
+                  <Navigation size={14} /> Navigate on Google Map
+                </button>
               </div>
 
               {/* Generic vehicle mileage comparison */}
