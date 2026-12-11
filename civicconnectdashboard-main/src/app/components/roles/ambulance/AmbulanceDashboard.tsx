@@ -72,13 +72,45 @@ export function AmbulanceDashboard({ onLogout }: AmbulanceDashboardProps) {
   const [selected, setSelected] = useState<any>(null);
   const [alertData, setAlertData] = useState<any>(null);
   const [showBanner, setShowBanner] = useState(false);
+  const seenIdsRef = useRef<Set<string>>(new Set());
+  const initializedRef = useRef(false);
+  const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const user = api.getUser();
+
+  const triggerEmergencyAlert = (inc: any) => {
+    const id = inc?._id ? String(inc._id) : '';
+    if (id) {
+      if (seenIdsRef.current.has(id)) return;
+      seenIdsRef.current.add(id);
+    }
+    playAlertSound();
+    setAlertData(inc);
+    setShowBanner(true);
+    toast.error(`🚨 NEW EMERGENCY: ${inc.title || inc.type}\n📍 ${inc.location?.address || 'Unknown'}`, { duration: 8000 });
+    if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+    bannerTimerRef.current = setTimeout(() => setShowBanner(false), 20000);
+  };
 
   const fetchIncidents = async (quiet = false) => {
     if (!quiet) setLoading(true);
     try {
       const d = await api.getIncidents();
-      setIncidents(Array.isArray(d) ? d : d.incidents || d.data || []);
+      const list: any[] = Array.isArray(d) ? d : d.incidents || d.data || [];
+      setIncidents(list);
+      const relevant = list.filter(
+        i => (i.type === 'medical' || (i.type === 'accident' && Boolean(i.ambulanceRequired))) &&
+          i.status !== 'resolved' && i.status !== 'closed'
+      );
+      if (!initializedRef.current) {
+        relevant.forEach(i => { if (i._id) seenIdsRef.current.add(String(i._id)); });
+        initializedRef.current = true;
+      } else {
+        const newestUnseen = relevant.find(i => i._id && !seenIdsRef.current.has(String(i._id)));
+        relevant.forEach(i => { if (i._id) seenIdsRef.current.add(String(i._id)); });
+        if (newestUnseen) {
+          triggerEmergencyAlert(newestUnseen);
+        }
+      }
     } catch { if (!quiet) setIncidents([]); }
     if (!quiet) setLoading(false);
   };
@@ -86,7 +118,10 @@ export function AmbulanceDashboard({ onLogout }: AmbulanceDashboardProps) {
   useEffect(() => {
     fetchIncidents();
     const timer = setInterval(() => fetchIncidents(true), 10000);
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+    };
   }, []);
 
   // Socket.IO real-time alerts
@@ -101,7 +136,6 @@ export function AmbulanceDashboard({ onLogout }: AmbulanceDashboardProps) {
         return;
       }
       if (data?.type === 'new' && data?.incident) {
-        fetchIncidents(true);
         const needsAmbulance =
           !data.silent &&
           (data.incident.type === 'medical' ||
@@ -109,12 +143,9 @@ export function AmbulanceDashboard({ onLogout }: AmbulanceDashboardProps) {
             data.incident.priority === 'critical');
 
         if (needsAmbulance) {
-          playAlertSound();
-          setAlertData(data.incident);
-          setShowBanner(true);
-          toast.error(`🚨 NEW EMERGENCY: ${data.incident.title || data.incident.type}\n📍 ${data.incident.location?.address || 'Unknown'}`, { duration: 8000 });
-          setTimeout(() => setShowBanner(false), 20000);
+          triggerEmergencyAlert(data.incident);
         }
+        fetchIncidents(true);
       } else {
         fetchIncidents(true);
       }
