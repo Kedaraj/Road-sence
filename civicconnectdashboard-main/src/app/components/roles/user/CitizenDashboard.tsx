@@ -662,6 +662,7 @@ function ReportsScreen({ setTab }: { setTab: (t: MainTab) => void }) {
       const payload = {
         type: selectedType,
         ambulanceRequired: selectedType === "accident" ? ambulanceRequired : false,
+        tags: selectedType === "accident" ? [ambulanceRequired ? "ambulance_required" : "police_only"] : [],
         title: title.trim() || `${selectedCategory.label} — ${liveLocation.address.split(",")[0]}`,
         description: description.trim() || `${selectedCategory.label} reported by citizen at ${liveLocation.address}`,
         location: { lat: liveLocation.lat, lng: liveLocation.lng, address: liveLocation.address },
@@ -1040,6 +1041,7 @@ function EmergencyScreen({ setTab }: { setTab: (t: MainTab) => void }) {
       await api.createIncident({
         type: "accident",
         ambulanceRequired: true,
+        tags: ["ambulance_required"],
         title: "🚨 CRITICAL EMERGENCY SOS DISPATCH",
         description: `Emergency SOS triggered by citizen at ${location.address}. Immediate response required.`,
         location,

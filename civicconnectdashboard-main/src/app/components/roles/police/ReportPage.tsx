@@ -50,6 +50,7 @@ export function ReportPage() {
       await api.createIncident({
         type: incidentType,
         ambulanceRequired: incidentType === 'accident' ? ambulanceRequired : false,
+        tags: incidentType === 'accident' ? [ambulanceRequired ? 'ambulance_required' : 'police_only'] : [],
         title: `${incidentTypes.find(t => t.id === incidentType)?.label} — ${loc.address.split(",")[0]}`,
         description,
         location: { lat: loc.lat, lng: loc.lng, address: loc.address },

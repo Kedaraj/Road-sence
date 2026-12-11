@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { toast } from 'sonner';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { api } from '../../../../api';
+import { api, isAmbulanceDispatched } from '../../../../api';
 import { ProfilePage } from './ProfilePage';
 import { IncidentPopup } from './IncidentPopup';
 
@@ -98,7 +98,7 @@ export function AmbulanceDashboard({ onLogout }: AmbulanceDashboardProps) {
       const list: any[] = Array.isArray(d) ? d : d.incidents || d.data || [];
       setIncidents(list);
       const relevant = list.filter(
-        i => (i.type === 'medical' || (i.type === 'accident' && Boolean(i.ambulanceRequired))) &&
+        i => (i.type === 'medical' || (i.type === 'accident' && isAmbulanceDispatched(i))) &&
           i.status !== 'resolved' && i.status !== 'closed'
       );
       if (!initializedRef.current) {
@@ -132,14 +132,14 @@ export function AmbulanceDashboard({ onLogout }: AmbulanceDashboardProps) {
       fetchIncidents(true);
     });
     socket.on('incident-update', (data: any) => {
-      if (data?.incident?.type === 'accident' && !data.incident.ambulanceRequired) {
+      if (data?.incident?.type === 'accident' && !isAmbulanceDispatched(data.incident)) {
         return;
       }
       if (data?.type === 'new' && data?.incident) {
         const needsAmbulance =
           !data.silent &&
           (data.incident.type === 'medical' ||
-            (data.incident.type === 'accident' && Boolean(data.incident.ambulanceRequired)) ||
+            (data.incident.type === 'accident' && isAmbulanceDispatched(data.incident)) ||
             data.incident.priority === 'critical');
 
         if (needsAmbulance) {
@@ -170,7 +170,7 @@ export function AmbulanceDashboard({ onLogout }: AmbulanceDashboardProps) {
   };
 
   const ambulanceIncidents = incidents.filter(
-    i => i.type === 'medical' || (i.type === 'accident' && i.ambulanceRequired)
+    i => i.type === 'medical' || (i.type === 'accident' && isAmbulanceDispatched(i))
   );
   const activeCount = ambulanceIncidents.filter(i => i.status === 'pending' || i.status === 'open' || i.status === 'active').length;
   const hour = new Date().getHours();

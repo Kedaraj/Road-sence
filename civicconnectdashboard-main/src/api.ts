@@ -240,5 +240,10 @@ class ApiService {
   }
 }
 
+/** Determine whether an incident dispatches/alerts Ambulance units (handles schemas using either ambulanceRequired or tags). */
+export function isAmbulanceDispatched(inc: any): boolean {
+  return Boolean(inc?.ambulanceRequired) || (Array.isArray(inc?.tags) && inc.tags.includes('ambulance_required'));
+}
+
 export const api = new ApiService();
 export default api;

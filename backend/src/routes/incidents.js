@@ -21,6 +21,7 @@ router.get('/', auth, async (req, res) => {
       filter.$or = [
         { type: { $ne: 'accident' } },
         { type: 'accident', ambulanceRequired: true },
+        { type: 'accident', tags: 'ambulance_required' },
         { assignedTo: req.user.id },
       ];
     }
@@ -53,6 +54,7 @@ router.get('/:id', auth, async (req, res) => {
       req.user.role === 'ambulance' &&
       incident.type === 'accident' &&
       !incident.ambulanceRequired &&
+      !(Array.isArray(incident.tags) && incident.tags.includes('ambulance_required')) &&
       String(incident.assignedTo?._id || incident.assignedTo || '') !== req.user.id
     ) {
       return res.status(403).json({ message: 'Not dispatched to ambulance' });
@@ -68,8 +70,9 @@ router.post('/', auth, async (req, res) => {
   try {
     const { skipAutoAlert, ...body } = req.body;
     const isAccident = body.type === 'accident';
+    const hasAmbTag = Array.isArray(body.tags) && body.tags.includes('ambulance_required');
     const ambulanceRequired = isAccident
-      ? (body.ambulanceRequired === true || body.ambulanceRequired === 'true')
+      ? (body.ambulanceRequired === true || body.ambulanceRequired === 'true' || hasAmbTag)
       : false;
 
     const incident = new Incident({

@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { toast } from 'sonner';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { api } from '../../../../api';
+import { api, isAmbulanceDispatched } from '../../../../api';
 import { ProfilePage } from './ProfilePage';
 import { IncidentPopup } from './IncidentPopup';
 
@@ -257,8 +257,8 @@ export function AdminDashboard({ onLogout }: AdminDashboardProps) {
                           </span>
                         )}
                         {inc.type === 'accident' && (
-                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${inc.ambulanceRequired ? 'bg-red-50 text-red-700' : 'bg-slate-100 text-slate-600'}`}>
-                            {inc.ambulanceRequired ? '🚑 Ambulance Req' : '🚔 Police Only'}
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${isAmbulanceDispatched(inc) ? 'bg-red-50 text-red-700' : 'bg-slate-100 text-slate-600'}`}>
+                            {isAmbulanceDispatched(inc) ? '🚑 Ambulance Req' : '🚔 Police Only'}
                           </span>
                         )}
                       </div>

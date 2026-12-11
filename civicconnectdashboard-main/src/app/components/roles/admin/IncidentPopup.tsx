@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { MapPin, Clock, Navigation, X, CheckCircle, Trash2, Shield, User } from 'lucide-react';
 import { motion } from 'motion/react';
+import { isAmbulanceDispatched } from '../../../../api';
 
 interface IncidentPopupProps {
   incident: any;
@@ -100,9 +101,9 @@ export function IncidentPopup({ incident, onClose, onResolve, onUpdate, onDelete
 
             {incident.type === 'accident' && (
               <div className={`text-xs font-bold px-2.5 py-1.5 rounded-lg inline-flex items-center gap-1.5 ${
-                incident.ambulanceRequired ? 'bg-red-100 text-red-700' : 'bg-blue-100 text-blue-700'
+                isAmbulanceDispatched(incident) ? 'bg-red-100 text-red-700' : 'bg-blue-100 text-blue-700'
               }`}>
-                {incident.ambulanceRequired ? '🚑 Ambulance Requested (Police + Ambulance)' : '🚔 Police Dispatch Only (No Ambulance)'}
+                {isAmbulanceDispatched(incident) ? '🚑 Ambulance Requested (Police + Ambulance)' : '🚔 Police Dispatch Only (No Ambulance)'}
               </div>
             )}
 
