@@ -1,6 +1,7 @@
 import { X, MapPin, Clock, User, Camera, MessageSquare, Navigation, ExternalLink } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useState } from 'react';
+import { openDirections } from '../../api';
 
 interface IncidentModalProps {
   incident: {
@@ -43,18 +44,7 @@ export function IncidentModal({ incident, onClose, onAssign, onResolve }: Incide
   };
 
   const openDirection = () => {
-    if (incident.lat && incident.lng) {
-      navigator.geolocation?.getCurrentPosition(
-        (pos) => {
-          const url = `https://www.google.com/maps/dir/?api=1&origin=${pos.coords.latitude},${pos.coords.longitude}&destination=${incident.lat},${incident.lng}&travelmode=driving`;
-          window.open(url, '_blank');
-        },
-        () => {
-          const url = `https://www.google.com/maps/dir/?api=1&destination=${incident.lat},${incident.lng}&travelmode=driving`;
-          window.open(url, '_blank');
-        }
-      );
-    }
+    openDirections({ lat: incident.lat, lng: incident.lng, address: incident.location });
   };
 
   const priorityConfig: Record<string, {bg:string, text:string, label:string}> = {

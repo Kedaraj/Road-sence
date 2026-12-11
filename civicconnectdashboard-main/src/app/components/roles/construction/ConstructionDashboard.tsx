@@ -8,7 +8,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { toast } from 'sonner';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { api, formatIssueType } from '../../../../api';
+import { api, formatIssueType, openDirections } from '../../../../api';
 import { ProfilePage } from './ProfilePage';
 import { IncidentPopup } from './IncidentPopup';
 
@@ -429,8 +429,8 @@ export function ConstructionDashboard({ onLogout }: ConstructionDashboardProps) 
                   <div className="flex gap-2 mt-2.5">
                     <button
                       onClick={() => {
-                        if (inc.location?.lat) {
-                          window.open(`https://www.google.com/maps/dir/?api=1&destination=${inc.location.lat},${inc.location.lng}&travelmode=driving`, '_blank');
+                        if (!openDirections(inc.location)) {
+                          toast.error('Location coordinates not available');
                         }
                       }}
                       className="flex-1 py-1.5 bg-white border border-orange-200 text-orange-700 hover:bg-orange-100 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition-all"
@@ -499,8 +499,8 @@ export function ConstructionDashboard({ onLogout }: ConstructionDashboardProps) 
                   <div className="flex gap-2">
                     <button
                       onClick={() => {
-                        if (z.lat) {
-                          window.open(`https://www.google.com/maps/dir/?api=1&destination=${z.lat},${z.lng}&travelmode=driving`, '_blank');
+                        if (!openDirections({ lat: z.lat, lng: z.lng, address: z.location || z.name })) {
+                          toast.error('Location coordinates not available');
                         }
                       }}
                       className="flex-1 py-1.5 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition-all"

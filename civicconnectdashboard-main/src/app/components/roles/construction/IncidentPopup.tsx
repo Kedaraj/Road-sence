@@ -1,5 +1,6 @@
 import { MapPin, Clock, Navigation, X, CheckCircle, Phone } from 'lucide-react';
 import { motion } from 'motion/react';
+import { openDirections } from '../../../../api';
 import { WorkProgressEditor, WorkProgressSummary } from '../../WorkProgressEditor';
 
 export function IncidentPopup({
@@ -15,13 +16,7 @@ export function IncidentPopup({
 }) {
   const solved = incident.status === 'resolved' || incident.status === 'closed';
   const openNav = () => {
-    const { lat, lng } = incident.location || {};
-    if (lat && lng) {
-      navigator.geolocation?.getCurrentPosition(
-        p => window.open(`https://www.google.com/maps/dir/?api=1&origin=${p.coords.latitude},${p.coords.longitude}&destination=${lat},${lng}&travelmode=driving`, '_blank'),
-        () => window.open(`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving`, '_blank')
-      );
-    }
+    openDirections(incident.location);
   };
   const c = solved ? '#6B7280' : incident.priority === 'high' ? '#EF4444' : '#F97316';
   return (
@@ -52,7 +47,7 @@ export function IncidentPopup({
             <div className="flex items-center gap-2 text-sm text-gray-500"><Clock className="w-4 h-4 text-blue-500" />{incident.createdAt ? new Date(incident.createdAt).toLocaleString() : 'Just now'}</div>
             {incident.reportedBy?.name && <p className="text-xs text-gray-400">Reported by: {incident.reportedBy.name}</p>}
           </div>
-          {incident.location?.lat && (
+          {(incident.location?.lat !== undefined || Boolean(incident.location?.address)) && (
             <button onClick={openNav} className="w-full py-3 bg-orange-500 text-white rounded-xl font-bold text-sm flex items-center justify-center gap-2">
               <Navigation className="w-5 h-5" /> 🚧 Navigate to Location
             </button>

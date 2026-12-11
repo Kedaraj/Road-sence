@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { Bell, User, Search, Scan, AlertTriangle, MapPin, Clock, Navigation, CheckCircle, Phone, X, LogOut, Filter, CheckCircle2, ClipboardList } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { toast } from 'sonner';
-import { api, isConstructionOnlyIncident, formatIssueType } from '../../../../api';
+import { api, isConstructionOnlyIncident, formatIssueType, openDirections } from '../../../../api';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { BottomNav } from './BottomNav';
@@ -27,15 +27,8 @@ function IncidentDetailModal({
   const isSolved = incident.status === 'resolved' || incident.status === 'closed';
 
   const openDirection = () => {
-    const lat = incident.location?.lat;
-    const lng = incident.location?.lng;
-    if (lat && lng) {
-      navigator.geolocation?.getCurrentPosition(
-        (pos) => { window.open(`https://www.google.com/maps/dir/?api=1&origin=${pos.coords.latitude},${pos.coords.longitude}&destination=${lat},${lng}&travelmode=driving`, '_blank'); },
-        () => { window.open(`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving`, '_blank'); }
-      );
-    } else {
-      toast.error('No GPS coordinates available');
+    if (!openDirections(incident.location)) {
+      toast.error('No GPS coordinates or address available');
     }
   };
 
@@ -112,7 +105,7 @@ function IncidentDetailModal({
           </div>
 
           {/* Direction */}
-          {incident.location?.lat && (
+          {(incident.location?.lat !== undefined || Boolean(incident.location?.address)) && (
             <button onClick={openDirection}
               className="w-full py-3.5 bg-green-500 hover:bg-green-600 text-white rounded-2xl font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-all shadow-md">
               <Navigation className="w-5 h-5" /> 🚗 Get Direction to Spot

@@ -273,6 +273,31 @@ export function getWorkProgress(inc: any): number {
   return 0;
 }
 
+/** Synchronously open turn-by-turn directions in Google Maps (never delayed behind async geolocation so browsers never block it). */
+export function openDirections(
+  target?: { lat?: number | string | null; lng?: number | string | null; address?: string | null } | null
+): boolean {
+  if (!target) return false;
+  const lat = target.lat !== undefined && target.lat !== null && target.lat !== '' ? Number(target.lat) : NaN;
+  const lng = target.lng !== undefined && target.lng !== null && target.lng !== '' ? Number(target.lng) : NaN;
+
+  let destination = '';
+  if (Number.isFinite(lat) && Number.isFinite(lng)) {
+    destination = `${lat},${lng}`;
+  } else if (target.address && String(target.address).trim()) {
+    destination = encodeURIComponent(String(target.address).trim());
+  } else {
+    return false;
+  }
+
+  const url = `https://www.google.com/maps/dir/?api=1&destination=${destination}&travelmode=driving`;
+  const win = window.open(url, '_blank', 'noopener,noreferrer');
+  if (!win) {
+    window.location.href = url;
+  }
+  return true;
+}
+
 /** Determine whether an incident belongs only to Construction Authority & Admin (excluded from Police). */
 export function isConstructionOnlyIncident(inc: any): boolean {
   return CONSTRUCTION_ONLY_TYPES.has(inc?.type);

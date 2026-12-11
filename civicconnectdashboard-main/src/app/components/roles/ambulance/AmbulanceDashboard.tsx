@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { toast } from 'sonner';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { api, isAmbulanceDispatched, formatIssueType } from '../../../../api';
+import { api, isAmbulanceDispatched, formatIssueType, openDirections } from '../../../../api';
 import { ProfilePage } from './ProfilePage';
 import { IncidentPopup } from './IncidentPopup';
 
@@ -442,7 +442,7 @@ export function AmbulanceDashboard({ onLogout }: AmbulanceDashboardProps) {
             {HOSPITALS.map((h, i) => (
               <div key={i} className="bg-gray-50 rounded-xl p-3 flex items-center justify-between mb-2 border border-gray-100">
                 <div><div className="text-black font-medium text-sm">{h.name}</div><div className="text-xs text-gray-500 mt-0.5">{h.dist} • {h.beds} beds available</div></div>
-                <button onClick={() => window.open(`https://www.google.com/maps/dir/?api=1&destination=${h.lat},${h.lng}&travelmode=driving`, '_blank')}
+                <button onClick={() => openDirections({ lat: h.lat, lng: h.lng, address: h.name })}
                   className="px-3 py-1.5 bg-blue-100 text-blue-600 rounded-lg text-xs font-bold flex items-center gap-1"><Navigation className="w-3 h-3" />Navigate</button>
               </div>
             ))}

@@ -7,7 +7,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { toast } from 'sonner';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { api, isConstructionOnlyIncident } from '../../../../api';
+import { api, isConstructionOnlyIncident, openDirections } from '../../../../api';
 
 const BELAGAVI_POLICE_STATIONS = [
   { name: 'Belagavi Traffic Police HQ', location: 'Rani Chennamma Circle, Belagavi', lat: 15.8497, lng: 74.4977, type: 'hq' },
@@ -252,9 +252,9 @@ export function MapPage({ incidents: propIncidents, onSelectIncident, onResolve 
           <div style="font-size:11px;color:#4B5563;margin-top:4px;">📍 ${inc.location?.address || 'Belagavi'}</div>
           ${inc.description ? `<div style="font-size:11px;color:#6B7280;margin-top:4px;background:#F9FAFB;padding:4px 6px;border-radius:6px;">${inc.description}</div>` : ''}
           <div style="margin-top:8px;display:flex;gap:4px;">
-            <button onclick="window.open('https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving','_blank')" style="flex:1;background:#2563EB;color:#fff;border:none;border-radius:6px;padding:6px;font-size:11px;font-weight:700;cursor:pointer;">
+            <a href="https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving" target="_blank" rel="noopener noreferrer" style="flex:1;background:#2563EB;color:#fff;border:none;border-radius:6px;padding:6px;font-size:11px;font-weight:700;cursor:pointer;text-align:center;text-decoration:none;display:block;">
               🚗 GPS Navigate
-            </button>
+            </a>
           </div>
         </div>
       `);
@@ -348,12 +348,7 @@ export function MapPage({ incidents: propIncidents, onSelectIncident, onResolve 
   };
 
   const openNavigation = (inc: any) => {
-    if (inc.location?.lat && inc.location?.lng) {
-      window.open(
-        `https://www.google.com/maps/dir/?api=1&destination=${inc.location.lat},${inc.location.lng}&travelmode=driving`,
-        '_blank'
-      );
-    } else {
+    if (!openDirections(inc?.location)) {
       toast.error('Location coordinates not available');
     }
   };

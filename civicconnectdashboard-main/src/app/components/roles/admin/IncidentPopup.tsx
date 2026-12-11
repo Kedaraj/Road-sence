@@ -1,6 +1,6 @@
 import { MapPin, Clock, Navigation, X, CheckCircle, Trash2, Shield, User } from 'lucide-react';
 import { motion } from 'motion/react';
-import { isAmbulanceDispatched } from '../../../../api';
+import { isAmbulanceDispatched, openDirections } from '../../../../api';
 import { WorkProgressEditor, WorkProgressSummary } from '../../WorkProgressEditor';
 
 interface IncidentPopupProps {
@@ -16,13 +16,7 @@ export function IncidentPopup({ incident, onClose, onResolve, onUpdate, onDelete
 
   const solved = status === 'resolved' || status === 'closed';
   const openNav = () => {
-    const { lat, lng } = incident.location || {};
-    if (lat && lng) {
-      navigator.geolocation?.getCurrentPosition(
-        p => window.open(`https://www.google.com/maps/dir/?api=1&origin=${p.coords.latitude},${p.coords.longitude}&destination=${lat},${lng}&travelmode=driving`, '_blank'),
-        () => window.open(`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving`, '_blank')
-      );
-    }
+    openDirections(incident.location);
   };
 
   const c = solved
@@ -143,7 +137,7 @@ export function IncidentPopup({ incident, onClose, onResolve, onUpdate, onDelete
             />
           )}
 
-          {incident.location?.lat !== undefined && (
+          {(incident.location?.lat !== undefined || Boolean(incident.location?.address)) && (
             <button
               onClick={openNav}
               className="w-full py-3 bg-blue-600 text-white rounded-xl font-bold text-sm flex items-center justify-center gap-2"
