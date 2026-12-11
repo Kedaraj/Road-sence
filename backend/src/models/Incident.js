@@ -41,6 +41,7 @@ const incidentSchema = new mongoose.Schema({
   assignedTo: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   images: [{ type: String }],
   tags: [{ type: String }],
+  ambulanceRequired: { type: Boolean, default: false },
   resolvedAt: { type: Date },
   notes: { type: String },
 }, { timestamps: true });

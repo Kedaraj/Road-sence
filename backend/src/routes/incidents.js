@@ -46,8 +46,12 @@ router.get('/:id', auth, async (req, res) => {
 router.post('/', auth, async (req, res) => {
   try {
     const { skipAutoAlert, ...body } = req.body;
+    const isAccident = body.type === 'accident';
+    const ambulanceRequired = isAccident ? Boolean(body.ambulanceRequired) : false;
+
     const incident = new Incident({
       ...body,
+      ambulanceRequired,
       reportedBy: req.user.id,
     });
     await incident.save();
@@ -77,19 +81,31 @@ router.post('/', auth, async (req, res) => {
       (incident.title && incident.title.includes('[ROAD BLOCK]'));
 
     if (io) {
-      if (targetRole && !(targetRole === 'construction' && isRoadBlock)) {
-        io.to(targetRole).emit('incident-update', { type: 'new', incident });
-      }
-      io.to('admin').emit('incident-update', { type: 'new', incident });
-      if (incident.type === 'accident' || incident.priority === 'critical') {
-        io.to('ambulance').emit('incident-update', { type: 'new', incident });
-        io.to('police').emit('incident-update', { type: 'new', incident });
-      }
-      if (isRoadBlock) {
-        io.to('user').emit('incident-update', { type: 'new', incident });
-        io.to('all').emit('incident-update', { type: 'new', incident });
+      if (isAccident) {
+        // Urgent dispatch to Police always; to Ambulance ONLY if ambulanceRequired === true
+        io.to('police').emit('incident-update', { type: 'new', incident, silent: false });
+        if (ambulanceRequired) {
+          io.to('ambulance').emit('incident-update', { type: 'new', incident, silent: false });
+        } else {
+          io.to('ambulance').emit('incident-update', { type: 'new', incident, silent: true });
+        }
+        // Silent notifications to Admin and Citizens
+        io.to('admin').emit('incident-update', { type: 'new', incident, silent: true });
+        io.to('user').emit('incident-update', { type: 'new', incident, silent: true });
+        io.to('all').emit('incident-update', { type: 'new', incident, silent: true });
       } else {
-        io.to('user').emit('incident-update', { type: 'new', incident });
+        if (targetRole && !(targetRole === 'construction' && isRoadBlock)) {
+          io.to(targetRole).emit('incident-update', { type: 'new', incident, silent: false });
+        }
+        io.to('admin').emit('incident-update', { type: 'new', incident, silent: true });
+        if (isRoadBlock) {
+          io.to('police').emit('incident-update', { type: 'new', incident, silent: true });
+          io.to('ambulance').emit('incident-update', { type: 'new', incident, silent: true });
+          io.to('user').emit('incident-update', { type: 'new', incident, silent: false });
+          io.to('all').emit('incident-update', { type: 'new', incident, silent: false });
+        } else {
+          io.to('user').emit('incident-update', { type: 'new', incident, silent: true });
+        }
       }
     }
 
@@ -98,29 +114,42 @@ router.post('/', auth, async (req, res) => {
         const isRoad = ['pothole', 'road_damage', 'waterlogging', 'construction'].includes(incident.type);
         const isMedical = incident.type === 'medical';
 
-        const targetRoles = isRoadBlock
-          ? ['user', 'all', 'admin', 'police', 'ambulance']
+        const urgentRoles = isAccident
+          ? (ambulanceRequired ? ['police', 'ambulance'] : ['police'])
+          : isRoadBlock
+          ? ['user', 'all']
           : isRoad
-          ? ['construction', 'admin', 'all']
+          ? ['construction']
           : isMedical
-          ? ['ambulance', 'admin', 'all']
-          : ['police', 'admin', 'all'];
+          ? ['ambulance']
+          : ['police'];
+
+        const silentRoles = isAccident
+          ? (ambulanceRequired ? ['admin', 'user', 'all'] : ['admin', 'user', 'ambulance', 'all'])
+          : ['admin', 'user', 'all'].filter(r => !urgentRoles.includes(r));
+
+        const targetRoles = Array.from(new Set([...urgentRoles, ...silentRoles]));
 
         const alert = new Alert({
           title: isRoadBlock
             ? (incident.title?.startsWith('🚧') ? incident.title : `🚧 ${incident.title}`)
             : `⚠️ ${incident.title || (incident.type ? incident.type.toUpperCase() : 'CIVIC REPORT')}`,
-          message: incident.description || `${incident.type} reported at ${incident.location?.address || 'Unknown location'}`,
-          type: isRoad ? 'traffic' : isMedical ? 'emergency' : 'warning',
+          message: isAccident && !ambulanceRequired
+            ? `${incident.description || 'Accident reported'} (Police dispatch only — Ambulance not requested)`
+            : incident.description || `${incident.type} reported at ${incident.location?.address || 'Unknown location'}`,
+          type: isRoad ? 'traffic' : (isMedical || (isAccident && ambulanceRequired)) ? 'emergency' : 'warning',
           severity: incident.priority === 'critical' ? 'critical' : incident.priority === 'high' ? 'high' : 'medium',
           targetRoles,
+          silent: isAccident && !ambulanceRequired,
           location: incident.location,
           createdBy: req.user.id,
         });
         await alert.save();
 
         if (io) {
-          targetRoles.forEach(r => io.to(r).emit('new-alert', alert));
+          const alertObj = alert.toObject();
+          urgentRoles.forEach(r => io.to(r).emit('new-alert', { ...alertObj, silent: false }));
+          silentRoles.forEach(r => io.to(r).emit('new-alert', { ...alertObj, silent: true }));
         }
       } catch (alertErr) {
         console.warn('[Incidents] Alert creation error:', alertErr.message);

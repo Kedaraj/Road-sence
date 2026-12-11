@@ -23,6 +23,7 @@ const alertSchema = new mongoose.Schema({
     address: { type: String },
   },
   isResolved: { type: Boolean, default: false },
+  silent: { type: Boolean, default: false },
   resolvedAt: { type: Date },
   resolvedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },

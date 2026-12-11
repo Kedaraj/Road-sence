@@ -59,7 +59,22 @@ export function AdminDashboard({ onLogout }: AdminDashboardProps) {
   useEffect(() => {
     const s = api.createSocket();
     s.on('connect', () => s.emit('join-role','admin'));
-    s.on('incident-update', (d:any) => { if(d?.type==='new'&&d?.incident){ playAlert(); setAlertData(d.incident); setShowBanner(true); fetchAll(); toast.error(`🚨 ${d.incident.title||d.incident.type}\n📍 ${d.incident.location?.address||''}`,{duration:6000}); setTimeout(()=>setShowBanner(false),15000); } else { fetchAll(); } });
+    s.on('incident-update', (d:any) => {
+      if (d?.type === 'new' && d?.incident) {
+        fetchAll();
+        if (d.silent) {
+          toast.info(`ℹ️ Silent Incident Log: ${d.incident.title || d.incident.type}`, { duration: 4000 });
+        } else {
+          playAlert();
+          setAlertData(d.incident);
+          setShowBanner(true);
+          toast.error(`🚨 ${d.incident.title || d.incident.type}\n📍 ${d.incident.location?.address || ''}`, { duration: 6000 });
+          setTimeout(() => setShowBanner(false), 15000);
+        }
+      } else {
+        fetchAll();
+      }
+    });
     return () => { s.disconnect(); };
   }, []);
 

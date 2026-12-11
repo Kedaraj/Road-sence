@@ -269,10 +269,14 @@ export function PoliceDashboard({ onLogout }: PoliceDashboardProps) {
 
     socket.on('incident-update', (data: any) => {
       if (data?.type === 'new' && data?.incident) {
+        fetchIncidents();
+        if (data.silent) {
+          toast.info(`ℹ️ Silent Notice: ${data.incident.title || data.incident.type}`);
+          return;
+        }
         playAlertSound();
         setNewAlertData(data.incident);
         setShowAlertBanner(true);
-        fetchIncidents(); // refresh list
 
         toast.error(
           `🚨 NEW INCIDENT: ${data.incident.title || data.incident.type}\n📍 ${data.incident.location?.address || 'Unknown location'}`,
@@ -281,6 +285,8 @@ export function PoliceDashboard({ onLogout }: PoliceDashboardProps) {
 
         // Auto-hide banner after 15 seconds
         setTimeout(() => setShowAlertBanner(false), 15000);
+      } else {
+        fetchIncidents();
       }
     });
 

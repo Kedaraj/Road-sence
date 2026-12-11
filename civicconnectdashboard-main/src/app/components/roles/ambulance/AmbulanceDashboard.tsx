@@ -91,12 +91,24 @@ export function AmbulanceDashboard({ onLogout }: AmbulanceDashboardProps) {
     socket.on('connect', () => socket.emit('join-role', 'ambulance'));
     socket.on('incident-update', (data: any) => {
       if (data?.type === 'new' && data?.incident) {
-        playAlertSound();
-        setAlertData(data.incident);
-        setShowBanner(true);
         fetchIncidents();
-        toast.error(`🚨 NEW EMERGENCY: ${data.incident.title || data.incident.type}\n📍 ${data.incident.location?.address || 'Unknown'}`, { duration: 8000 });
-        setTimeout(() => setShowBanner(false), 20000);
+        const needsAmbulance =
+          !data.silent &&
+          (data.incident.type === 'medical' ||
+            (data.incident.type === 'accident' && Boolean(data.incident.ambulanceRequired)) ||
+            data.incident.priority === 'critical');
+
+        if (needsAmbulance) {
+          playAlertSound();
+          setAlertData(data.incident);
+          setShowBanner(true);
+          toast.error(`🚨 NEW EMERGENCY: ${data.incident.title || data.incident.type}\n📍 ${data.incident.location?.address || 'Unknown'}`, { duration: 8000 });
+          setTimeout(() => setShowBanner(false), 20000);
+        } else {
+          toast.info(`ℹ️ Silent Notice: ${data.incident.title || data.incident.type} (Police dispatch only)`);
+        }
+      } else {
+        fetchIncidents();
       }
     });
     return () => { socket.disconnect(); };
@@ -111,7 +123,10 @@ export function AmbulanceDashboard({ onLogout }: AmbulanceDashboardProps) {
     } catch { toast.error('Failed to accept'); }
   };
 
-  const activeCount = incidents.filter(i => i.status === 'pending' || i.status === 'open' || i.status === 'active').length;
+  const ambulanceIncidents = incidents.filter(
+    i => i.type === 'medical' || (i.type === 'accident' && i.ambulanceRequired)
+  );
+  const activeCount = ambulanceIncidents.filter(i => i.status === 'pending' || i.status === 'open' || i.status === 'active').length;
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
 
@@ -241,7 +256,7 @@ export function AmbulanceDashboard({ onLogout }: AmbulanceDashboardProps) {
           <div>
             <div className="flex justify-between items-center mb-2"><h3 className="font-bold text-black flex items-center gap-2"><AlertTriangle className="w-4 h-4 text-red-500" />Emergency Requests</h3><span className="text-xs text-red-500 font-bold">{activeCount} active</span></div>
             {loading && <div className="flex justify-center py-6"><div className="w-5 h-5 border-2 border-black border-t-transparent rounded-full animate-spin" /></div>}
-            {incidents.filter(i => i.status !== 'resolved' && i.status !== 'closed').slice(0, 6).map((inc, i) => (
+            {ambulanceIncidents.filter(i => i.status !== 'resolved' && i.status !== 'closed').slice(0, 6).map((inc, i) => (
               <motion.div key={inc._id || i} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.04 }}
                 className="bg-white rounded-2xl border border-gray-200 overflow-hidden mb-3 cursor-pointer hover:shadow-md" onClick={() => setSelected(inc)}>
                 <div className="h-1" style={{ backgroundColor: inc.priority === 'high' ? '#EF4444' : '#F97316' }} />

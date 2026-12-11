@@ -551,6 +551,7 @@ function MapScreen() {
 // ─── 3. Report Screen (With Live Location & Image Upload) ─────────────────────
 function ReportsScreen({ setTab }: { setTab: (t: MainTab) => void }) {
   const [selectedType, setSelectedType] = useState<string>("accident");
+  const [ambulanceRequired, setAmbulanceRequired] = useState(false);
   const [title, setTitle] = useState("");
   const [priority, setPriority] = useState("high");
   const [description, setDescription] = useState("");
@@ -660,6 +661,7 @@ function ReportsScreen({ setTab }: { setTab: (t: MainTab) => void }) {
     try {
       const payload = {
         type: selectedType,
+        ambulanceRequired: selectedType === "accident" ? ambulanceRequired : false,
         title: title.trim() || `${selectedCategory.label} — ${liveLocation.address.split(",")[0]}`,
         description: description.trim() || `${selectedCategory.label} reported by citizen at ${liveLocation.address}`,
         location: { lat: liveLocation.lat, lng: liveLocation.lng, address: liveLocation.address },
@@ -670,7 +672,15 @@ function ReportsScreen({ setTab }: { setTab: (t: MainTab) => void }) {
       const res = await api.createIncident(payload);
       setTicketId(res._id ? res._id.slice(-6).toUpperCase() : "CC-" + Math.floor(1000 + Math.random() * 9000));
       setSubmitted(true);
-      toast.success(`🚨 Dispatched to ${selectedCategory.authority}!`);
+      if (selectedType === "accident") {
+        toast.success(
+          ambulanceRequired
+            ? "🚨 Dispatched to Traffic Police & Ambulance!"
+            : "🚔 Dispatched to Traffic Police (Silent notice to Citizens, Admin & Ambulance)"
+        );
+      } else {
+        toast.success(`🚨 Dispatched to ${selectedCategory.authority}!`);
+      }
     } catch (err: any) {
       toast.error(err.message || "Failed to submit report");
     } finally {
@@ -686,14 +696,21 @@ function ReportsScreen({ setTab }: { setTab: (t: MainTab) => void }) {
         </div>
         <h2 className="text-[22px] font-black text-black mb-1">Report Dispatched!</h2>
         <p className="text-[13px] text-zinc-500 mb-2">
-          Your report has been sent directly to <strong>{selectedCategory.authority}</strong>.
+          Your report has been sent directly to{' '}
+          <strong>
+            {selectedType === "accident"
+              ? ambulanceRequired
+                ? "Traffic Police & Ambulance Emergency"
+                : "Traffic Police (with silent notification to Citizens, Admin & Ambulance)"
+              : selectedCategory.authority}
+          </strong>.
         </p>
         <div className="bg-zinc-50 border border-zinc-100 rounded-2xl px-5 py-3 mb-6">
           <span className="text-[11px] text-zinc-400 font-semibold uppercase">Ticket Reference</span>
           <div className="text-[20px] font-black text-black tracking-wider">{ticketId}</div>
         </div>
         <div className="flex gap-3 w-full">
-          <button onClick={() => { setSubmitted(false); setImageBase64(null); setTitle(""); setDescription(""); }} className="btn-secondary flex-1 py-3.5 text-xs font-bold">
+          <button onClick={() => { setSubmitted(false); setImageBase64(null); setTitle(""); setDescription(""); setAmbulanceRequired(false); }} className="btn-secondary flex-1 py-3.5 text-xs font-bold">
             Report Another
           </button>
           <button onClick={() => setTab("home")} className="btn-primary flex-1 py-3.5 text-xs font-bold">
@@ -720,7 +737,10 @@ function ReportsScreen({ setTab }: { setTab: (t: MainTab) => void }) {
           return (
             <button
               key={id}
-              onClick={() => setSelectedType(id)}
+              onClick={() => {
+                setSelectedType(id);
+                if (id !== "accident") setAmbulanceRequired(false);
+              }}
               className={`p-3 rounded-2xl border text-left transition-all flex items-center gap-3 ${
                 active ? "bg-black text-white border-black shadow-md" : "bg-white border-zinc-100 text-black hover:border-zinc-200"
               }`}
@@ -734,13 +754,53 @@ function ReportsScreen({ setTab }: { setTab: (t: MainTab) => void }) {
         })}
       </div>
 
+      {/* Ambulance Requirement Option (ONLY shown when reporting an Accident) */}
+      {selectedType === "accident" && (
+        <div
+          onClick={() => setAmbulanceRequired(v => !v)}
+          className={`p-3.5 rounded-2xl border-2 mb-4 cursor-pointer transition-all flex items-center justify-between gap-3 ${
+            ambulanceRequired
+              ? "bg-red-50 border-red-500 shadow-xs"
+              : "bg-zinc-50 border-zinc-200 hover:border-zinc-300"
+          }`}
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-lg shrink-0 ${ambulanceRequired ? "bg-red-600 text-white" : "bg-white border border-zinc-200"}`}>
+              🚑
+            </div>
+            <div className="min-w-0">
+              <div className="text-[13px] font-extrabold text-black">Ambulance Required?</div>
+              <p className="text-[11px] text-zinc-500 leading-snug">
+                {ambulanceRequired
+                  ? "Checked: Urgent dispatch will be sent to Ambulance Driver & Police."
+                  : "Unchecked: Urgent dispatch goes ONLY to Police; silent notice to Ambulance, Admin & Citizens."}
+              </p>
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={ambulanceRequired}
+            onChange={(e) => setAmbulanceRequired(e.target.checked)}
+            onClick={(e) => e.stopPropagation()}
+            className="w-5 h-5 accent-red-600 rounded shrink-0 cursor-pointer"
+            aria-label="Ambulance Required"
+          />
+        </div>
+      )}
+
       {/* Target Authority Dispatch Banner */}
       <div className="p-3 bg-blue-50 border border-blue-100 rounded-2xl flex items-center justify-between mb-4">
         <div>
           <span className="text-[10px] text-blue-600 font-bold uppercase tracking-wider">Routes Directly To</span>
-          <div className="text-[13px] font-extrabold text-blue-950">{selectedCategory.authority}</div>
+          <div className="text-[13px] font-extrabold text-blue-950">
+            {selectedType === "accident"
+              ? ambulanceRequired
+                ? "Traffic Police & Ambulance Emergency"
+                : "Traffic Police Only (Silent to Ambulance, Admin & Citizens)"
+              : selectedCategory.authority}
+          </div>
         </div>
-        <span className="text-[10px] bg-blue-200 text-blue-900 font-bold px-2 py-0.5 rounded-lg">Auto Dispatch</span>
+        <span className="text-[10px] bg-blue-200 text-blue-900 font-bold px-2 py-0.5 rounded-lg shrink-0">Auto Dispatch</span>
       </div>
 
       {/* Title */}
@@ -851,7 +911,11 @@ function AlertsScreen() {
     socket.on('connect', () => socket.emit('join-role', 'all'));
     socket.on('new-alert', (newAlert: any) => {
       setAlerts(prev => [newAlert, ...prev]);
-      toast.warning(`⚠️ Live Alert: ${newAlert.title || 'City Broadcast'}`);
+      if (newAlert?.silent) {
+        toast.info(`ℹ️ ${newAlert.title || 'Silent Civic Notice'}`);
+      } else {
+        toast.warning(`⚠️ Live Alert: ${newAlert.title || 'City Broadcast'}`);
+      }
     });
 
     return () => { socket.disconnect(); };
@@ -975,6 +1039,7 @@ function EmergencyScreen({ setTab }: { setTab: (t: MainTab) => void }) {
       const location = await getCurrentCoords();
       await api.createIncident({
         type: "accident",
+        ambulanceRequired: true,
         title: "🚨 CRITICAL EMERGENCY SOS DISPATCH",
         description: `Emergency SOS triggered by citizen at ${location.address}. Immediate response required.`,
         location,
@@ -1892,9 +1957,13 @@ export function CitizenDashboard({ onLogout }: { onLogout?: () => void }) {
 
     socket.on('new-alert', (alert: any) => {
       const isRoadBlock = alert?.title?.toLowerCase().includes('road block') || alert?.title?.includes('[ROAD BLOCK]') || alert?.type === 'traffic';
+      if (alert?.silent) {
+        toast.info(`ℹ️ ${alert.title || 'Civic Notice'}`, { duration: 4000 });
+        return;
+      }
       playCitizenChime();
       if (isRoadBlock) {
-        toast.error(`🚧 ROAD CLOSURE ALERT: ${alert.title}\n📍 ${alert.location?.address || 'Belagavi'}. Detours in effect!`, {
+        toast.error(`🚧 ROAD CLOSURE ALERT: ${alert.title}\n📍 ${alert.location?.address || ''}. Detours in effect!`, {
           duration: 9000,
           action: {
             label: 'View Map',
@@ -1908,9 +1977,10 @@ export function CitizenDashboard({ onLogout }: { onLogout?: () => void }) {
     });
 
     socket.on('incident-update', (d: any) => {
+      if (d?.silent) return;
       if (d?.type === 'new' && (d.incident?.type === 'construction' || d.incident?.tags?.includes('road_block') || d.incident?.title?.includes('[ROAD BLOCK]'))) {
         playCitizenChime();
-        toast.error(`🚧 Road Closure Detour: ${d.incident.title}\n📍 ${d.incident.location?.address || 'Belagavi'}`, {
+        toast.error(`🚧 Road Closure Detour: ${d.incident.title}\n📍 ${d.incident.location?.address || ''}`, {
           duration: 8000,
           action: {
             label: 'View Map',
