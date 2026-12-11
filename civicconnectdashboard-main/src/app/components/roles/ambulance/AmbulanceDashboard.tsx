@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { Bell, User, Siren, MapPin, Hospital, Clock, Zap, Home, Map, CheckCircle, AlertTriangle, Navigation, X, LogOut } from 'lucide-react';
+import { Bell, User, Siren, MapPin, Hospital, Zap, Home, Map, CheckCircle, AlertTriangle, Navigation, X, LogOut, Volume2, VolumeX } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { toast } from 'sonner';
 import L from 'leaflet';
@@ -15,12 +15,56 @@ const HOSPITALS = [
   { name: 'Jeevan Sanjeevini Hospital', lat: 15.8380, lng: 74.4960, beds: 6, dist: '3.1 km' },
 ];
 
-function playAlertSound() {
+let sharedAudioCtx: AudioContext | null = null;
+
+function getAudioContext(): AudioContext | null {
   try {
-    const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
-    const t = (f: number, s: number, d: number) => { const o = ctx.createOscillator(), g = ctx.createGain(); o.connect(g); g.connect(ctx.destination); o.frequency.value = f; o.type = 'sine'; g.gain.setValueAtTime(0.3, ctx.currentTime + s); g.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + s + d); o.start(ctx.currentTime + s); o.stop(ctx.currentTime + s + d); };
-    t(880,0,0.15); t(660,0.15,0.15); t(880,0.3,0.15); t(660,0.45,0.15); t(880,0.6,0.15); t(660,0.75,0.15); t(1100,0.9,0.3);
-  } catch {}
+    const Ctx = window.AudioContext || (window as any).webkitAudioContext;
+    if (!Ctx) return null;
+    if (!sharedAudioCtx) {
+      sharedAudioCtx = new Ctx();
+    }
+    if (sharedAudioCtx.state === 'suspended') {
+      sharedAudioCtx.resume().catch(() => {});
+    }
+    return sharedAudioCtx;
+  } catch {
+    return null;
+  }
+}
+
+async function playAlertSound(): Promise<boolean> {
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return false;
+    if (ctx.state === 'suspended') {
+      await ctx.resume().catch(() => {});
+    }
+    if (ctx.state !== 'running') return false;
+    const t = (f: number, s: number, d: number) => {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.connect(g);
+      g.connect(ctx.destination);
+      o.frequency.value = f;
+      o.type = 'sawtooth';
+      g.gain.setValueAtTime(0.35, ctx.currentTime + s);
+      g.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + s + d);
+      o.start(ctx.currentTime + s);
+      o.stop(ctx.currentTime + s + d);
+    };
+    t(920, 0, 0.22);
+    t(660, 0.22, 0.22);
+    t(920, 0.44, 0.22);
+    t(660, 0.66, 0.22);
+    t(1120, 0.88, 0.38);
+    try {
+      navigator.vibrate?.([300, 120, 300, 120, 450]);
+    } catch {}
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // ─── Incident Map ──────────────────────────────────────────
@@ -72,10 +116,50 @@ export function AmbulanceDashboard({ onLogout }: AmbulanceDashboardProps) {
   const [selected, setSelected] = useState<any>(null);
   const [alertData, setAlertData] = useState<any>(null);
   const [showBanner, setShowBanner] = useState(false);
+  const [alarmMuted, setAlarmMuted] = useState(false);
+  const [audioArmed, setAudioArmed] = useState(false);
   const seenIdsRef = useRef<Set<string>>(new Set());
   const initializedRef = useRef(false);
   const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const user = api.getUser();
+
+  const armAudio = async () => {
+    const ctx = getAudioContext();
+    if (ctx && ctx.state === 'suspended') {
+      await ctx.resume().catch(() => {});
+    }
+    setAudioArmed(Boolean(ctx && ctx.state === 'running'));
+    if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+      Notification.requestPermission().catch(() => {});
+    }
+  };
+
+  useEffect(() => {
+    const unlock = () => {
+      const ctx = getAudioContext();
+      if (ctx) {
+        ctx.resume().then(() => {
+          setAudioArmed(ctx.state === 'running');
+        }).catch(() => {});
+      }
+    };
+    window.addEventListener('pointerdown', unlock, { passive: true });
+    window.addEventListener('keydown', unlock, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, []);
+
+  // Repeat emergency siren every 2.4s while banner is active and unmuted
+  useEffect(() => {
+    if (!showBanner || alarmMuted) return;
+    playAlertSound().then((played) => { if (played) setAudioArmed(true); });
+    const sirenLoop = setInterval(() => {
+      playAlertSound().then((played) => { if (played) setAudioArmed(true); });
+    }, 2400);
+    return () => clearInterval(sirenLoop);
+  }, [showBanner, alarmMuted, alertData?._id]);
 
   const triggerEmergencyAlert = (inc: any) => {
     const id = inc?._id ? String(inc._id) : '';
@@ -83,12 +167,20 @@ export function AmbulanceDashboard({ onLogout }: AmbulanceDashboardProps) {
       if (seenIdsRef.current.has(id)) return;
       seenIdsRef.current.add(id);
     }
-    playAlertSound();
+    setAlarmMuted(false);
+    playAlertSound().then((played) => { if (played) setAudioArmed(true); });
     setAlertData(inc);
     setShowBanner(true);
-    toast.error(`🚨 NEW EMERGENCY: ${inc.title || inc.type}\n📍 ${inc.location?.address || 'Unknown'}`, { duration: 8000 });
+    toast.error(`🚨 AMBULANCE DISPATCH: ${inc.title || inc.type}\n📍 ${inc.location?.address || 'Unknown'}`, { duration: 10000 });
+    try {
+      if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        new Notification('🚑 Ambulance Emergency Dispatch', {
+          body: `${inc.title || inc.type} — ${inc.location?.address || 'Check dashboard'}`,
+        });
+      }
+    } catch {}
     if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
-    bannerTimerRef.current = setTimeout(() => setShowBanner(false), 20000);
+    bannerTimerRef.current = setTimeout(() => setShowBanner(false), 30000);
   };
 
   const fetchIncidents = async (quiet = false) => {
@@ -258,7 +350,15 @@ export function AmbulanceDashboard({ onLogout }: AmbulanceDashboardProps) {
                 </div>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
+              <button
+                onClick={() => { armAudio().then(() => playAlertSound()); toast.success('🔔 Siren alarm enabled & tested'); }}
+                className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1 transition-colors ${audioArmed ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700 animate-pulse'}`}
+                title="Enable & Test Emergency Siren"
+              >
+                <Volume2 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{audioArmed ? 'Siren On' : 'Arm Siren'}</span>
+              </button>
               <button onClick={() => setPage('alerts')} className="relative p-2 rounded-xl bg-gray-50 hover:bg-gray-100 transition-colors"><Bell className="w-5 h-5 text-black" />{activeCount > 0 && <span className="absolute top-0 right-0 w-4 h-4 bg-red-500 text-white text-[9px] font-bold rounded-full flex items-center justify-center">{activeCount}</span>}</button>
               <button onClick={() => setPage('profile')} className="w-9 h-9 rounded-xl bg-gray-100 hover:bg-gray-200 flex items-center justify-center transition-colors"><User className="w-5 h-5 text-gray-700" /></button>
               <button onClick={() => onLogout?.()} className="p-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 flex items-center gap-1 text-xs font-bold transition-colors" title="Logout">
@@ -358,22 +458,30 @@ export function AmbulanceDashboard({ onLogout }: AmbulanceDashboardProps) {
       {/* Alert Banner */}
       <AnimatePresence>
         {showBanner && alertData && (
-          <motion.div initial={{ y: -120 }} animate={{ y: 0 }} exit={{ y: -120 }} className="fixed top-0 left-0 right-0 z-[60] p-3 pt-12">
-            <div className="bg-white rounded-2xl border-2 border-red-400 p-4 shadow-2xl mx-2" style={{ animation: 'alertPulse 1s ease-in-out infinite' }}>
-              <style>{`@keyframes alertPulse { 0%,100% { border-color: #f87171; box-shadow: 0 0 0 0 rgba(239,68,68,0.4); } 50% { border-color: #ef4444; box-shadow: 0 0 20px 4px rgba(239,68,68,0.3); } }`}</style>
+          <motion.div initial={{ y: -120, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -120, opacity: 0 }} className="fixed top-0 left-0 right-0 z-[9999] p-3 pt-12">
+            <div className="bg-white rounded-2xl border-2 border-red-500 p-4 shadow-2xl mx-2" style={{ animation: 'alertPulse 1s ease-in-out infinite' }}>
+              <style>{`@keyframes alertPulse { 0%,100% { border-color: #f87171; box-shadow: 0 0 0 0 rgba(239,68,68,0.45); } 50% { border-color: #dc2626; box-shadow: 0 0 24px 6px rgba(239,68,68,0.35); } }`}</style>
               <div className="flex items-start gap-3">
-                <motion.div className="w-12 h-12 rounded-xl bg-red-500 flex items-center justify-center shrink-0" animate={{ scale: [1, 1.1, 1] }} transition={{ duration: 0.5, repeat: Infinity }}>
+                <motion.div className="w-12 h-12 rounded-xl bg-red-600 flex items-center justify-center shrink-0" animate={{ scale: [1, 1.12, 1] }} transition={{ duration: 0.45, repeat: Infinity }}>
                   <Siren className="w-6 h-6 text-white" />
                 </motion.div>
                 <div className="flex-1 min-w-0">
-                  <p className="text-xs font-black text-red-500 uppercase tracking-wide">🚨 New Emergency</p>
+                  <p className="text-xs font-black text-red-600 uppercase tracking-wide mb-0.5">🚨 New Ambulance Emergency</p>
                   <p className="text-sm font-bold text-black truncate">{alertData.title || alertData.type}</p>
                   <p className="text-xs text-gray-500 truncate">{alertData.location?.address || 'Unknown'}</p>
+                  <p className="text-[10px] text-gray-400 mt-1">Priority: {(alertData.priority || 'high').toUpperCase()}</p>
                 </div>
-                <button onClick={() => setShowBanner(false)} className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center"><X className="w-4 h-4" /></button>
+                <button
+                  onClick={() => { setAlarmMuted(m => !m); armAudio(); }}
+                  className="w-8 h-8 rounded-full bg-red-50 text-red-600 flex items-center justify-center shrink-0"
+                  title={alarmMuted ? 'Unmute Siren' : 'Mute Siren'}
+                >
+                  {alarmMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                </button>
+                <button onClick={() => setShowBanner(false)} className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center shrink-0"><X className="w-4 h-4" /></button>
               </div>
               <div className="flex gap-2 mt-3">
-                <button onClick={() => { setSelected(alertData); setShowBanner(false); }} className="flex-1 py-2 bg-red-500 text-white rounded-xl text-xs font-bold">View & Respond</button>
+                <button onClick={() => { setSelected(alertData); setShowBanner(false); }} className="flex-1 py-2 bg-red-600 text-white rounded-xl text-xs font-bold">View & Respond</button>
                 <button onClick={() => setShowBanner(false)} className="flex-1 py-2 bg-gray-100 text-gray-600 rounded-xl text-xs font-medium">Dismiss</button>
               </div>
             </div>
