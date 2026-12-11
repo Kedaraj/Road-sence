@@ -46,6 +46,7 @@ export function NavigationModal() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [customStart, setCustomStart] = useState('');
+  const [mapMode, setMapMode] = useState<'traffic' | 'satellite'>('traffic');
 
   const mapRef = useRef<HTMLDivElement>(null);
   const mapObj = useRef<L.Map | null>(null);
@@ -225,11 +226,11 @@ export function NavigationModal() {
     const map = L.map(mapRef.current, { zoomControl: true, attributionControl: false });
     mapObj.current = map;
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, zIndex: 1 }).addTo(map);
-    L.tileLayer('https://mt{s}.google.com/vt/lyrs=m,traffic&x={x}&y={y}&z={z}', {
+    const lyrs = mapMode === 'satellite' ? 'y,traffic' : 'm,traffic';
+    L.tileLayer(`https://mt{s}.google.com/vt/lyrs=${lyrs}&x={x}&y={y}&z={z}`, {
       subdomains: ['0', '1', '2', '3'],
       maxZoom: 20,
-      zIndex: 2,
+      zIndex: 1,
     }).addTo(map);
 
     const pts = geometry.length ? geometry : [[origin.lat, origin.lng], [dest.lat, dest.lng]] as [number, number][];
@@ -259,7 +260,7 @@ export function NavigationModal() {
       mapObj.current?.remove();
       mapObj.current = null;
     };
-  }, [target, dest, origin.lat, origin.lng, geometry]);
+  }, [target, dest, origin.lat, origin.lng, geometry, mapMode]);
 
   const handleSetCustomOrigin = async () => {
     if (!customStart.trim()) return;
@@ -277,6 +278,9 @@ export function NavigationModal() {
 
   if (!target) return null;
 
+  const googleMapsUrl = dest
+    ? `https://maps.google.com/maps?saddr=${origin.lat},${origin.lng}&daddr=${dest.lat},${dest.lng}&dirflg=d`
+    : 'https://maps.google.com/';
   const osmUrl = dest
     ? `https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${origin.lat}%2C${origin.lng}%3B${dest.lat}%2C${dest.lng}`
     : 'https://www.openstreetmap.org/';
@@ -291,7 +295,7 @@ export function NavigationModal() {
               <Navigation className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <p className="text-[10px] font-black uppercase tracking-wider text-blue-600">Live In-App Navigation</p>
+              <p className="text-[10px] font-black uppercase tracking-wider text-blue-600">Google Map Live Navigation</p>
               <h2 className="text-sm font-bold text-black truncate">{dest?.label || target.address || 'Destination'}</h2>
             </div>
           </div>
@@ -331,7 +335,32 @@ export function NavigationModal() {
             </div>
           </div>
 
-          {/* Interactive Map */}
+          {/* Google Map Layer Toggle */}
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold text-gray-500">🗺️ Google Maps + Live Traffic</span>
+            <div className="flex gap-1 bg-gray-100 p-0.5 rounded-xl">
+              <button
+                type="button"
+                onClick={() => setMapMode('traffic')}
+                className={`px-2.5 py-1 rounded-lg text-[10px] font-bold ${
+                  mapMode === 'traffic' ? 'bg-black text-white' : 'text-gray-600'
+                }`}
+              >
+                Road + Traffic
+              </button>
+              <button
+                type="button"
+                onClick={() => setMapMode('satellite')}
+                className={`px-2.5 py-1 rounded-lg text-[10px] font-bold ${
+                  mapMode === 'satellite' ? 'bg-black text-white' : 'text-gray-600'
+                }`}
+              >
+                Satellite
+              </button>
+            </div>
+          </div>
+
+          {/* Interactive Google Map */}
           <div ref={mapRef} className="w-full rounded-2xl overflow-hidden border border-gray-200 relative isolate z-0" style={{ height: 250 }} />
 
           {error && (
@@ -390,16 +419,25 @@ export function NavigationModal() {
             )}
           </div>
 
-          {/* Destination Coords + OpenStreetMap External Fallback (never blocked by Google X-Frame-Options) */}
-          <div className="flex gap-2">
+          {/* External Map Launchers + Copy GPS */}
+          <div className="grid grid-cols-3 gap-2">
+            <a
+              href={googleMapsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 text-center px-2"
+            >
+              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+              Google Maps
+            </a>
             <a
               href={osmUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex-1 py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5"
+              className="py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 text-center px-2"
             >
-              <ExternalLink className="w-3.5 h-3.5" />
-              Open in OpenStreetMap
+              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+              OpenStreetMap
             </a>
             <button
               type="button"
@@ -407,9 +445,9 @@ export function NavigationModal() {
                 if (!dest) return;
                 navigator.clipboard?.writeText(`${dest.lat},${dest.lng}`).catch(() => {});
               }}
-              className="px-3 py-2.5 bg-gray-100 hover:bg-gray-200 text-black rounded-xl text-xs font-bold flex items-center gap-1"
+              className="py-2.5 bg-gray-100 hover:bg-gray-200 text-black rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 px-2"
             >
-              <MapPin className="w-3.5 h-3.5" />
+              <MapPin className="w-3.5 h-3.5 shrink-0" />
               Copy GPS
             </button>
           </div>
