@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { toast } from 'sonner';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { api, isAmbulanceDispatched } from '../../../../api';
+import { api, isAmbulanceDispatched, formatIssueType } from '../../../../api';
 import { ProfilePage } from './ProfilePage';
 import { IncidentPopup } from './IncidentPopup';
 
@@ -171,11 +171,12 @@ export function AmbulanceDashboard({ onLogout }: AmbulanceDashboardProps) {
     playAlertSound().then((played) => { if (played) setAudioArmed(true); });
     setAlertData(inc);
     setShowBanner(true);
-    toast.error(`🚨 AMBULANCE DISPATCH: ${inc.title || inc.type}\n📍 ${inc.location?.address || 'Unknown'}`, { duration: 10000 });
+    const issue = formatIssueType(inc.type);
+    toast.error(`🚨 AMBULANCE DISPATCH [${issue.icon} ${issue.label}]: ${inc.title || issue.label}\n📍 ${inc.location?.address || 'Unknown'}`, { duration: 10000 });
     try {
       if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-        new Notification('🚑 Ambulance Emergency Dispatch', {
-          body: `${inc.title || inc.type} — ${inc.location?.address || 'Check dashboard'}`,
+        new Notification(`🚑 Ambulance Dispatch (${issue.label})`, {
+          body: `${inc.title || issue.label} — ${inc.location?.address || 'Check dashboard'}`,
         });
       }
     } catch {}
@@ -300,7 +301,10 @@ export function AmbulanceDashboard({ onLogout }: AmbulanceDashboardProps) {
                 <div className={`w-10 h-10 rounded-full flex items-center justify-center ${inc.priority === 'high' ? 'bg-red-100' : 'bg-orange-100'}`}>
                   <AlertTriangle className={`w-5 h-5 ${inc.priority === 'high' ? 'text-red-600' : 'text-orange-600'}`} />
                 </div>
-                <div className="flex-1">
+                <div className="flex-1 min-w-0">
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-700 mb-1">
+                    {formatIssueType(inc.type).icon} {formatIssueType(inc.type).label}
+                  </span>
                   <h4 className="font-semibold text-black text-sm">{inc.title || inc.type}</h4>
                   <p className="text-xs text-gray-500 flex items-center gap-1 mt-1"><MapPin className="w-3 h-3" />{inc.location?.address?.split(',')[0] || 'Unknown'}</p>
                 </div>
@@ -466,7 +470,12 @@ export function AmbulanceDashboard({ onLogout }: AmbulanceDashboardProps) {
                   <Siren className="w-6 h-6 text-white" />
                 </motion.div>
                 <div className="flex-1 min-w-0">
-                  <p className="text-xs font-black text-red-600 uppercase tracking-wide mb-0.5">🚨 New Ambulance Emergency</p>
+                  <div className="flex items-center gap-1.5 mb-0.5 flex-wrap">
+                    <p className="text-xs font-black text-red-600 uppercase tracking-wide">🚨 New Ambulance Emergency</p>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-700">
+                      {formatIssueType(alertData.type).icon} {formatIssueType(alertData.type).label}
+                    </span>
+                  </div>
                   <p className="text-sm font-bold text-black truncate">{alertData.title || alertData.type}</p>
                   <p className="text-xs text-gray-500 truncate">{alertData.location?.address || 'Unknown'}</p>
                   <p className="text-[10px] text-gray-400 mt-1">Priority: {(alertData.priority || 'high').toUpperCase()}</p>

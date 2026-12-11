@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { api } from "../../../../api";
+import { api, formatIssueType } from "../../../../api";
 import {
   AlertTriangle, AlertCircle, Bell, Car, MapPin, Navigation2, Map as MapIcon,
   User, Shield, Search, Phone, Mail, Lock, Eye, EyeOff,
@@ -912,10 +912,11 @@ function AlertsScreen() {
     socket.on('connect', () => socket.emit('join-role', 'all'));
     socket.on('new-alert', (newAlert: any) => {
       setAlerts(prev => [newAlert, ...prev]);
+      const issueTag = newAlert?.issueType ? ` [${formatIssueType(newAlert.issueType).icon} ${formatIssueType(newAlert.issueType).label}]` : '';
       if (newAlert?.silent) {
-        toast.info(`ℹ️ ${newAlert.title || 'Silent Civic Notice'}`);
+        toast.info(`ℹ️${issueTag} ${newAlert.title || 'Silent Civic Notice'}`);
       } else {
-        toast.warning(`⚠️ Live Alert: ${newAlert.title || 'City Broadcast'}`);
+        toast.warning(`⚠️ Live Alert${issueTag}: ${newAlert.title || 'City Broadcast'}`);
       }
     });
 
@@ -972,13 +973,20 @@ function AlertsScreen() {
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-1">
                     <span className="text-[13px] font-bold text-black truncate">{a.title}</span>
-                    <span
-                      className={`text-[9px] font-bold px-2 py-0.5 rounded-full uppercase shrink-0 ${
-                        isRoadBlock ? 'bg-orange-200 text-orange-800' : 'bg-zinc-100 text-zinc-600'
-                      }`}
-                    >
-                      {isRoadBlock ? 'ROAD BLOCK' : a.severity || 'medium'}
-                    </span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {a.issueType && (
+                        <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-zinc-900 text-white">
+                          {formatIssueType(a.issueType).icon} {formatIssueType(a.issueType).label}
+                        </span>
+                      )}
+                      <span
+                        className={`text-[9px] font-bold px-2 py-0.5 rounded-full uppercase ${
+                          isRoadBlock ? 'bg-orange-200 text-orange-800' : 'bg-zinc-100 text-zinc-600'
+                        }`}
+                      >
+                        {isRoadBlock ? 'ROAD BLOCK' : a.severity || 'medium'}
+                      </span>
+                    </div>
                   </div>
                   <p className="text-[12px] text-zinc-600 mt-1 leading-relaxed">
                     {a.message || a.loc || 'Alert issued by city authorities'}
@@ -1959,13 +1967,14 @@ export function CitizenDashboard({ onLogout }: { onLogout?: () => void }) {
 
     socket.on('new-alert', (alert: any) => {
       const isRoadBlock = alert?.title?.toLowerCase().includes('road block') || alert?.title?.includes('[ROAD BLOCK]') || alert?.type === 'traffic';
+      const issueTag = alert?.issueType ? ` [${formatIssueType(alert.issueType).icon} ${formatIssueType(alert.issueType).label}]` : '';
       if (alert?.silent) {
-        toast.info(`ℹ️ ${alert.title || 'Civic Notice'}`, { duration: 4000 });
+        toast.info(`ℹ️${issueTag} ${alert.title || 'Civic Notice'}`, { duration: 4000 });
         return;
       }
       playCitizenChime();
       if (isRoadBlock) {
-        toast.error(`🚧 ROAD CLOSURE ALERT: ${alert.title}\n📍 ${alert.location?.address || ''}. Detours in effect!`, {
+        toast.error(`🚧 ROAD CLOSURE ALERT${issueTag}: ${alert.title}\n📍 ${alert.location?.address || ''}. Detours in effect!`, {
           duration: 9000,
           action: {
             label: 'View Map',
@@ -1974,7 +1983,7 @@ export function CitizenDashboard({ onLogout }: { onLogout?: () => void }) {
         });
         setActiveRoadAlert(alert);
       } else {
-        toast.warning(`⚠️ Live Civic Alert: ${alert.title || 'City Broadcast'}`);
+        toast.warning(`⚠️ Live Civic Alert${issueTag}: ${alert.title || 'City Broadcast'}`);
       }
     });
 

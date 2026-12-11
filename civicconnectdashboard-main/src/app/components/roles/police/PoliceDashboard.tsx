@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { Bell, User, Search, Scan, AlertTriangle, MapPin, Clock, Navigation, CheckCircle, Phone, X, LogOut, Filter, CheckCircle2, ClipboardList } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { toast } from 'sonner';
-import { api, isConstructionOnlyIncident } from '../../../../api';
+import { api, isConstructionOnlyIncident, formatIssueType } from '../../../../api';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { BottomNav } from './BottomNav';
@@ -279,8 +279,9 @@ export function PoliceDashboard({ onLogout }: PoliceDashboardProps) {
       }
       if (data?.type === 'new' && data?.incident) {
         fetchIncidents(true);
+        const issue = formatIssueType(data.incident.type);
         if (data.silent) {
-          toast.info(`ℹ️ Silent Notice: ${data.incident.title || data.incident.type}`);
+          toast.info(`ℹ️ Silent Notice [${issue.icon} ${issue.label}]: ${data.incident.title || data.incident.type}`);
           return;
         }
         playAlertSound();
@@ -288,7 +289,7 @@ export function PoliceDashboard({ onLogout }: PoliceDashboardProps) {
         setShowAlertBanner(true);
 
         toast.error(
-          `🚨 NEW INCIDENT: ${data.incident.title || data.incident.type}\n📍 ${data.incident.location?.address || 'Unknown location'}`,
+          `🚨 NEW INCIDENT [${issue.icon} ${issue.label}]: ${data.incident.title || issue.label}\n📍 ${data.incident.location?.address || 'Unknown location'}`,
           { duration: 8000 }
         );
 
@@ -646,7 +647,12 @@ export function PoliceDashboard({ onLogout }: PoliceDashboardProps) {
                   <AlertTriangle className="w-6 h-6 text-white" />
                 </motion.div>
                 <div className="flex-1 min-w-0">
-                  <p className="text-xs font-black text-red-500 uppercase tracking-wide mb-0.5">🚨 New Incident Reported</p>
+                  <div className="flex items-center gap-1.5 mb-0.5 flex-wrap">
+                    <p className="text-xs font-black text-red-500 uppercase tracking-wide">🚨 New Incident Reported</p>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-700">
+                      {formatIssueType(newAlertData.type).icon} {formatIssueType(newAlertData.type).label}
+                    </span>
+                  </div>
                   <p className="text-sm font-bold text-black truncate">{newAlertData.title || newAlertData.type}</p>
                   <p className="text-xs text-gray-500 truncate">{newAlertData.location?.address || 'Unknown'}</p>
                   <p className="text-[10px] text-gray-400 mt-1">Priority: {(newAlertData.priority || 'medium').toUpperCase()}</p>

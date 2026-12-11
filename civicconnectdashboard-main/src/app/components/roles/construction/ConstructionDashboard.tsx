@@ -8,7 +8,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { toast } from 'sonner';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { api } from '../../../../api';
+import { api, formatIssueType } from '../../../../api';
 import { ProfilePage } from './ProfilePage';
 import { IncidentPopup } from './IncidentPopup';
 
@@ -192,39 +192,42 @@ export function ConstructionDashboard({ onLogout }: ConstructionDashboardProps) 
         // Construction Authority should NOT be alerted for road blocks (which construction created)
         // Construction only receives alarm & banner notifications when citizens report road damage or potholes
         if (!isRoadBlock && (['pothole', 'road_damage', 'waterlogging'].includes(t) || d.incident.title?.toLowerCase().includes('pothole'))) {
+          const issue = formatIssueType(t);
           playAlert();
           setAlertData(d.incident);
           setShowBanner(true);
-          fetch_();
-          toast.error(`⚠️ NEW CITIZEN REPORT: ${d.incident.title || t}\n📍 ${d.incident.location?.address || 'Belagavi'}`, { duration: 8000 });
+          fetch_(true);
+          toast.error(`⚠️ NEW CITIZEN REPORT [${issue.icon} ${issue.label}]: ${d.incident.title || issue.label}\n📍 ${d.incident.location?.address || 'Belagavi'}`, { duration: 8000 });
           setTimeout(() => setShowBanner(false), 20000);
         } else {
           // Road block or background update: silently refresh incident lists without playing sirens
-          fetch_();
+          fetch_(true);
         }
       }
     });
 
     s.on('new-alert', (alert: any) => {
       // Do NOT alert Construction Authority for road block alerts (construction created it for the public!)
-      const isRoadBlock = alert?.title?.toLowerCase().includes('road block') || alert?.title?.includes('🚧 [ROAD BLOCK]') || alert?.type === 'traffic';
+      const isRoadBlock = alert?.title?.toLowerCase().includes('road block') || alert?.title?.includes('🚧 [ROAD BLOCK]') || alert?.issueType === 'construction' || (!alert?.issueType && alert?.type === 'traffic');
       if (isRoadBlock) {
-        fetch_();
+        fetch_(true);
         return;
       }
 
       // Only alert Construction Authority if it is targeted specifically for construction emergency work
       if (alert?.targetRoles?.includes('construction')) {
+        const resolvedType = alert?.issueType || 'pothole';
+        const issue = formatIssueType(resolvedType);
         playAlert();
         setAlertData({
           title: alert.title,
-          type: 'pothole',
+          type: resolvedType,
           description: alert.message,
           location: alert.location,
         });
         setShowBanner(true);
-        fetch_();
-        toast.error(`⚠️ NEW CIVIC REPORT: ${alert.title}\n📍 ${alert.location?.address || 'Belagavi'}`, { duration: 8000 });
+        fetch_(true);
+        toast.error(`⚠️ NEW CIVIC REPORT [${issue.icon} ${issue.label}]: ${alert.title}\n📍 ${alert.location?.address || 'Belagavi'}`, { duration: 8000 });
         setTimeout(() => setShowBanner(false), 20000);
       }
     });
@@ -922,10 +925,15 @@ export function ConstructionDashboard({ onLogout }: ConstructionDashboardProps) 
             <div className="bg-white rounded-2xl border-2 border-red-500 p-4 shadow-2xl mx-2">
               <div className="flex items-start gap-3">
                 <div className="w-11 h-11 rounded-xl bg-red-500 text-white flex items-center justify-center shrink-0 font-bold text-lg">
-                  🕳️
+                  {formatIssueType(alertData.type).icon}
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="text-[10px] font-black text-red-600 uppercase tracking-wider">⚠️ New Citizen Hazard Report</p>
+                  <div className="flex items-center gap-1.5 flex-wrap mb-0.5">
+                    <p className="text-[10px] font-black text-red-600 uppercase tracking-wider">⚠️ New Citizen Hazard Report</p>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-700">
+                      {formatIssueType(alertData.type).icon} {formatIssueType(alertData.type).label}
+                    </span>
+                  </div>
                   <p className="text-sm font-bold text-black truncate">{alertData.title || alertData.type}</p>
                   <p className="text-xs text-gray-500 truncate">{alertData.location?.address || 'Belagavi'}</p>
                 </div>

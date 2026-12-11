@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { toast } from 'sonner';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { api, isAmbulanceDispatched } from '../../../../api';
+import { api, isAmbulanceDispatched, formatIssueType } from '../../../../api';
 import { ProfilePage } from './ProfilePage';
 import { IncidentPopup } from './IncidentPopup';
 
@@ -74,13 +74,14 @@ export function AdminDashboard({ onLogout }: AdminDashboardProps) {
     s.on('incident-update', (d:any) => {
       if (d?.type === 'new' && d?.incident) {
         fetchAll(true);
+        const issue = formatIssueType(d.incident.type);
         if (d.silent) {
-          toast.info(`ℹ️ Silent Incident Log: ${d.incident.title || d.incident.type}`, { duration: 4000 });
+          toast.info(`ℹ️ Silent Incident Log [${issue.icon} ${issue.label}]: ${d.incident.title || issue.label}`, { duration: 4000 });
         } else {
           playAlert();
           setAlertData(d.incident);
           setShowBanner(true);
-          toast.error(`🚨 ${d.incident.title || d.incident.type}\n📍 ${d.incident.location?.address || ''}`, { duration: 6000 });
+          toast.error(`🚨 [${issue.icon} ${issue.label}] ${d.incident.title || issue.label}\n📍 ${d.incident.location?.address || ''}`, { duration: 6000 });
           setTimeout(() => setShowBanner(false), 15000);
         }
       } else {
@@ -418,7 +419,7 @@ export function AdminDashboard({ onLogout }: AdminDashboardProps) {
           <div className="bg-white rounded-2xl border-2 border-blue-400 p-4 shadow-2xl mx-2" style={{animation:'ap 1s ease-in-out infinite'}}>
             <style>{`@keyframes ap{0%,100%{border-color:#60a5fa;box-shadow:0 0 0 0 rgba(59,130,246,0.4)}50%{border-color:#3b82f6;box-shadow:0 0 20px 4px rgba(59,130,246,0.3)}}`}</style>
             <div className="flex items-start gap-3"><motion.div className="w-12 h-12 rounded-xl bg-blue-600 flex items-center justify-center shrink-0" animate={{scale:[1,1.1,1]}} transition={{duration:0.5,repeat:Infinity}}><Shield className="w-6 h-6 text-white"/></motion.div>
-              <div className="flex-1 min-w-0"><p className="text-xs font-black text-blue-600 uppercase">🚨 New City Incident</p><p className="text-sm font-bold text-black truncate">{alertData.title||alertData.type}</p><p className="text-xs text-gray-500 truncate">{alertData.location?.address||'Unknown'}</p></div>
+              <div className="flex-1 min-w-0"><div className="flex items-center gap-1.5 flex-wrap mb-0.5"><p className="text-xs font-black text-blue-600 uppercase">🚨 New City Incident</p><span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-700">{formatIssueType(alertData.type).icon} {formatIssueType(alertData.type).label}</span></div><p className="text-sm font-bold text-black truncate">{alertData.title||alertData.type}</p><p className="text-xs text-gray-500 truncate">{alertData.location?.address||'Unknown'}</p></div>
               <button onClick={()=>setShowBanner(false)} className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center"><X className="w-4 h-4"/></button></div>
             <div className="flex gap-2 mt-3"><button onClick={()=>{setSelected(alertData);setShowBanner(false)}} className="flex-1 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold">View & Manage</button><button onClick={()=>setShowBanner(false)} className="flex-1 py-2 bg-gray-100 text-gray-600 rounded-xl text-xs font-medium">Dismiss</button></div>
           </div>

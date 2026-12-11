@@ -2,7 +2,7 @@ import { AlertTriangle, Clock, MapPin, CheckCircle } from 'lucide-react';
 import { motion } from 'motion/react';
 import { toast } from 'sonner';
 import { useState, useEffect, useCallback } from 'react';
-import { api } from '../../../../api';
+import { api, formatIssueType } from '../../../../api';
 
 export function AlertsPage() {
   const [alerts, setAlerts] = useState<any[]>([]);
@@ -111,7 +111,14 @@ export function AlertsPage() {
 
                 <div className="flex-1 min-w-0">
                   <div className="flex items-start justify-between gap-2 mb-1">
-                    <h4 className="font-semibold text-black truncate">{alert.title}</h4>
+                    <div className="min-w-0 flex-1">
+                      {(alert.issueType || (alert.type && alert.type !== 'traffic' && alert.type !== 'warning' && alert.type !== 'info')) && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-900 text-white mb-1">
+                          {formatIssueType(alert.issueType || alert.type).icon} {formatIssueType(alert.issueType || alert.type).label}
+                        </span>
+                      )}
+                      <h4 className="font-semibold text-black truncate">{alert.title}</h4>
+                    </div>
                     <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full shrink-0 ${
                       alert.isResolved ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'
                     }`}>

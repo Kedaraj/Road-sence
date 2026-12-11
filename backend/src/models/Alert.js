@@ -8,6 +8,8 @@ const alertSchema = new mongoose.Schema({
     enum: ['emergency', 'warning', 'info', 'traffic', 'weather'],
     default: 'info',
   },
+  issueType: { type: String, trim: true },
+  relatedIncident: { type: mongoose.Schema.Types.ObjectId, ref: 'Incident' },
   severity: {
     type: String,
     enum: ['low', 'medium', 'high', 'critical'],

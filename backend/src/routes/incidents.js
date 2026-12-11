@@ -178,14 +178,35 @@ router.post('/', auth, async (req, res) => {
 
         const targetRoles = Array.from(new Set([...urgentRoles, ...silentRoles]));
 
+        const issueLabelMap = {
+          accident: 'Accident',
+          traffic_jam: 'Traffic Jam',
+          traffic: 'Traffic',
+          pothole: 'Pothole',
+          road_damage: 'Road Damage',
+          waterlogging: 'Waterlogging',
+          illegal_parking: 'Illegal Parking',
+          medical: 'Medical',
+          construction: 'Construction',
+          crime: 'Crime',
+          flood: 'Flood',
+        };
+        const issueLabel = issueLabelMap[incident.type] || (incident.type ? incident.type.replace(/_/g, ' ') : 'Civic Report');
+        const rawTitle = incident.title || issueLabel;
+        const alertTitle = isRoadBlock
+          ? (rawTitle.startsWith('🚧') ? rawTitle : `🚧 ${rawTitle}`)
+          : rawTitle.toLowerCase().includes(issueLabel.toLowerCase())
+          ? `⚠️ ${rawTitle}`
+          : `⚠️ [${issueLabel}] ${rawTitle}`;
+
         const alert = new Alert({
-          title: isRoadBlock
-            ? (incident.title?.startsWith('🚧') ? incident.title : `🚧 ${incident.title}`)
-            : `⚠️ ${incident.title || (incident.type ? incident.type.toUpperCase() : 'CIVIC REPORT')}`,
+          title: alertTitle,
           message: isAccident && !ambulanceRequired
             ? `${incident.description || 'Accident reported'} (Police dispatch only)`
-            : incident.description || `${incident.type} reported at ${incident.location?.address || 'Unknown location'}`,
+            : incident.description || `${issueLabel} reported at ${incident.location?.address || 'Unknown location'}`,
           type: isRoad ? 'traffic' : (isMedical || (isAccident && ambulanceRequired)) ? 'emergency' : 'warning',
+          issueType: incident.type,
+          relatedIncident: incident._id,
           severity: incident.priority === 'critical' ? 'critical' : incident.priority === 'high' ? 'high' : 'medium',
           targetRoles,
           silent: isAccident && !ambulanceRequired,

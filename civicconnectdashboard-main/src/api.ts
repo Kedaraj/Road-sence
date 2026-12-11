@@ -242,6 +242,27 @@ class ApiService {
 
 const CONSTRUCTION_ONLY_TYPES = new Set(['pothole', 'road_damage', 'waterlogging']);
 
+/** Format an incident/alert issueType into a consistent label and icon for banners, toasts, and cards. */
+export function formatIssueType(issueType?: string): { label: string; icon: string } {
+  const map: Record<string, { label: string; icon: string }> = {
+    accident: { label: 'Accident', icon: '🚗' },
+    traffic_jam: { label: 'Traffic Jam', icon: '🚦' },
+    traffic: { label: 'Traffic', icon: '🚦' },
+    pothole: { label: 'Pothole', icon: '🕳️' },
+    road_damage: { label: 'Road Damage', icon: '🛣️' },
+    waterlogging: { label: 'Waterlogging', icon: '🌊' },
+    illegal_parking: { label: 'Illegal Parking', icon: '🅿️' },
+    medical: { label: 'Medical', icon: '🚑' },
+    construction: { label: 'Construction', icon: '🚧' },
+    crime: { label: 'Crime', icon: '🚨' },
+    flood: { label: 'Flood', icon: '🌊' },
+  };
+  if (issueType && map[issueType]) return map[issueType];
+  if (!issueType) return { label: 'Incident', icon: '⚠️' };
+  const label = issueType.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+  return { label, icon: '⚠️' };
+}
+
 /** Determine whether an incident belongs only to Construction Authority & Admin (excluded from Police). */
 export function isConstructionOnlyIncident(inc: any): boolean {
   return CONSTRUCTION_ONLY_TYPES.has(inc?.type);
