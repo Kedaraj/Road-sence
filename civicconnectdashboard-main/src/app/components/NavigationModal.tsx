@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
-import { Clock, LocateFixed, MapPin, Navigation, Route, X, ExternalLink } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Clock, LocateFixed, MapPin, Navigation, RefreshCw, Route, X, ExternalLink } from 'lucide-react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { geocodeRealPlace } from '../../lib/travel';
+import { geocodeRealPlace, haversineDistance } from '../../lib/travel';
 
 export interface NavigateTarget {
   lat?: number | string | null;
@@ -17,7 +17,20 @@ interface RouteStep {
   durationSec: number;
 }
 
-const DEFAULT_ORIGIN = { lat: 15.8497, lng: 74.4977, label: 'Belagavi City Center (Fallback)' };
+interface OriginState {
+  lat: number;
+  lng: number;
+  label: string;
+  accuracy?: number;
+}
+
+type OriginMode = 'locating' | 'live' | 'custom' | 'fallback';
+
+const DEFAULT_ORIGIN: OriginState = {
+  lat: 15.8497,
+  lng: 74.4977,
+  label: 'Belagavi City Center (Fallback)',
+};
 
 function formatStepDistance(m: number): string {
   if (m >= 1000) return `${(m / 1000).toFixed(1)} km`;
@@ -35,10 +48,12 @@ function buildStepInstruction(step: any): string {
   return `${type.replace(/_/g, ' ')}${mod}${road}`.replace(/^\w/, c => c.toUpperCase());
 }
 
-/** Global in-app OSRM + Live Traffic turn-by-turn navigation modal triggered by `cc:navigate` events. */
+/** Global in-app OSRM + Google Live Traffic turn-by-turn navigation modal triggered by `cc:navigate` events. */
 export function NavigationModal() {
   const [target, setTarget] = useState<NavigateTarget | null>(null);
-  const [origin, setOrigin] = useState<{ lat: number; lng: number; label: string }>(DEFAULT_ORIGIN);
+  const [origin, setOrigin] = useState<OriginState | null>(null);
+  const [originMode, setOriginMode] = useState<OriginMode>('locating');
+  const [gpsNotice, setGpsNotice] = useState('');
   const [dest, setDest] = useState<{ lat: number; lng: number; label: string } | null>(null);
   const [geometry, setGeometry] = useState<[number, number][]>([]);
   const [distanceKm, setDistanceKm] = useState<number>(0);
@@ -48,10 +63,111 @@ export function NavigationModal() {
   const [error, setError] = useState('');
   const [customStart, setCustomStart] = useState('');
   const [mapMode, setMapMode] = useState<'traffic' | 'satellite'>('traffic');
+  const [followLive, setFollowLive] = useState(false);
 
   const mapRef = useRef<HTMLDivElement>(null);
   const mapObj = useRef<L.Map | null>(null);
+  const tileLayerRef = useRef<L.TileLayer | null>(null);
+  const routeLayerRef = useRef<L.LayerGroup | null>(null);
   const watchIdRef = useRef<number | null>(null);
+  const fallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const originModeRef = useRef<OriginMode>('locating');
+  const lastRoutedOriginRef = useRef<{ lat: number; lng: number } | null>(null);
+  const hasInitialFitRef = useRef(false);
+
+  originModeRef.current = originMode;
+
+  const stopGpsWatch = useCallback(() => {
+    if (watchIdRef.current !== null) {
+      navigator.geolocation?.clearWatch(watchIdRef.current);
+      watchIdRef.current = null;
+    }
+    if (fallbackTimerRef.current !== null) {
+      clearTimeout(fallbackTimerRef.current);
+      fallbackTimerRef.current = null;
+    }
+  }, []);
+
+  /** Immediately lock onto live GPS location (fast network/WiFi fix first, then high-accuracy watchPosition). */
+  const startLiveGps = useCallback((resetRouteBaseline = false) => {
+    stopGpsWatch();
+    setOriginMode('locating');
+    setGpsNotice('');
+    if (resetRouteBaseline) {
+      setOrigin(null);
+      setGeometry([]);
+      setSteps([]);
+      lastRoutedOriginRef.current = null;
+      hasInitialFitRef.current = false;
+    }
+
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setOriginMode('fallback');
+      setOrigin(DEFAULT_ORIGIN);
+      setGpsNotice('Device GPS is not supported in this browser.');
+      return;
+    }
+
+    let gotFix = false;
+
+    const applyLiveFix = (pos: GeolocationPosition) => {
+      // Do not overwrite if user manually typed a custom origin after GPS started
+      if (originModeRef.current === 'custom') return;
+      gotFix = true;
+      if (fallbackTimerRef.current !== null) {
+        clearTimeout(fallbackTimerRef.current);
+        fallbackTimerRef.current = null;
+      }
+      setOriginMode('live');
+      setGpsNotice('');
+      setOrigin({
+        lat: pos.coords.latitude,
+        lng: pos.coords.longitude,
+        label: 'My Live GPS Location',
+        accuracy: Math.round(pos.coords.accuracy || 0),
+      });
+    };
+
+    const handleGpsError = (err: GeolocationPositionError) => {
+      if (gotFix || originModeRef.current === 'custom') return;
+      if (err.code === err.PERMISSION_DENIED) {
+        if (fallbackTimerRef.current !== null) {
+          clearTimeout(fallbackTimerRef.current);
+          fallbackTimerRef.current = null;
+        }
+        setOriginMode('fallback');
+        setOrigin(DEFAULT_ORIGIN);
+        setGpsNotice(
+          window.isSecureContext
+            ? 'Location permission denied. Allow browser location and tap "Live GPS".'
+            : 'Browser blocked live GPS on non-HTTPS address. Open the HTTPS site or allow location.'
+        );
+      }
+    };
+
+    // Safety timer only fires if neither quick fix nor high-accuracy watch delivers coordinates
+    fallbackTimerRef.current = setTimeout(() => {
+      if (!gotFix && originModeRef.current === 'locating') {
+        setOriginMode('fallback');
+        setOrigin(DEFAULT_ORIGIN);
+        setGpsNotice('Live GPS signal timed out — showing fallback start. Tap "Live GPS" to retry.');
+      }
+    }, 6500);
+
+    // 1. Fast initial lock (WiFi / cell / recent GPS cache) so routing starts promptly at user location
+    navigator.geolocation.getCurrentPosition(applyLiveFix, handleGpsError, {
+      enableHighAccuracy: false,
+      maximumAge: 60000,
+      timeout: 5000,
+    });
+
+    // 2. Continuous high-accuracy live GPS tracking as the user moves
+    watchIdRef.current = navigator.geolocation.watchPosition(applyLiveFix, handleGpsError, {
+      enableHighAccuracy: true,
+      maximumAge: 3000,
+      timeout: 15000,
+    });
+  }, [stopGpsWatch]);
 
   // Listen globally for cc:navigate events from any Navigate button
   useEffect(() => {
@@ -63,6 +179,12 @@ export function NavigationModal() {
         setGeometry([]);
         setSteps([]);
         setCustomStart('');
+        setDest(null);
+        setOrigin(null);
+        setOriginMode('locating');
+        setFollowLive(false);
+        lastRoutedOriginRef.current = null;
+        hasInitialFitRef.current = false;
       }
     };
     window.addEventListener('cc:navigate', handler);
@@ -72,10 +194,7 @@ export function NavigationModal() {
   // Resolve destination + live GPS whenever modal opens
   useEffect(() => {
     if (!target) {
-      if (watchIdRef.current !== null) {
-        navigator.geolocation?.clearWatch(watchIdRef.current);
-        watchIdRef.current = null;
-      }
+      stopGpsWatch();
       return;
     }
 
@@ -83,8 +202,7 @@ export function NavigationModal() {
     setLoading(true);
     setError('');
 
-    const resolveAll = async () => {
-      // 1. Resolve destination coordinates
+    const resolveDestination = async () => {
       let destLat = target.lat !== undefined && target.lat !== null && target.lat !== '' ? Number(target.lat) : NaN;
       let destLng = target.lng !== undefined && target.lng !== null && target.lng !== '' ? Number(target.lng) : NaN;
       const destLabel = target.address || target.title || 'Incident Location';
@@ -106,69 +224,28 @@ export function NavigationModal() {
       if (!cancelled) {
         setDest({ lat: destLat, lng: destLng, label: destLabel });
       }
-
-      // 2. Get current GPS origin (with quick fallback if blocked)
-      const currentOrigin = await new Promise<{ lat: number; lng: number; label: string }>((resolve) => {
-        if (!navigator.geolocation) {
-          resolve(DEFAULT_ORIGIN);
-          return;
-        }
-        let settled = false;
-        const timer = setTimeout(() => {
-          if (!settled) {
-            settled = true;
-            resolve(DEFAULT_ORIGIN);
-          }
-        }, 3500);
-        navigator.geolocation.getCurrentPosition(
-          (pos) => {
-            if (!settled) {
-              settled = true;
-              clearTimeout(timer);
-              resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude, label: 'My Live GPS Location' });
-            }
-          },
-          () => {
-            if (!settled) {
-              settled = true;
-              clearTimeout(timer);
-              resolve(DEFAULT_ORIGIN);
-            }
-          },
-          { enableHighAccuracy: true, timeout: 3000 }
-        );
-      });
-
-      if (!cancelled) {
-        setOrigin(currentOrigin);
-      }
-
-      if (navigator.geolocation && !cancelled) {
-        watchIdRef.current = navigator.geolocation.watchPosition(
-          (pos) => {
-            setOrigin({ lat: pos.coords.latitude, lng: pos.coords.longitude, label: 'My Live GPS Location' });
-          },
-          () => {},
-          { enableHighAccuracy: true, maximumAge: 5000 }
-        );
-      }
     };
 
-    resolveAll();
+    resolveDestination();
+    startLiveGps(true);
 
     return () => {
       cancelled = true;
-      if (watchIdRef.current !== null) {
-        navigator.geolocation?.clearWatch(watchIdRef.current);
-        watchIdRef.current = null;
-      }
+      stopGpsWatch();
     };
-  }, [target]);
+  }, [target, startLiveGps, stopGpsWatch]);
 
-  // Compute OSRM route whenever origin & dest are set
+  // Compute real OSRM driving route once both origin & dest are resolved (re-route when moved >= 35m)
   useEffect(() => {
-    if (!target || !dest) return;
+    if (!target || !dest || !origin) return;
+
+    const prev = lastRoutedOriginRef.current;
+    if (prev && haversineDistance(prev, origin) * 1000 < 35) {
+      return;
+    }
+
     let cancelled = false;
+    lastRoutedOriginRef.current = { lat: origin.lat, lng: origin.lng };
 
     const computeRoute = async () => {
       setLoading(true);
@@ -209,9 +286,9 @@ export function NavigationModal() {
 
     computeRoute();
     return () => { cancelled = true; };
-  }, [target, origin.lat, origin.lng, dest?.lat, dest?.lng]);
+  }, [target, origin?.lat, origin?.lng, dest?.lat, dest?.lng, dest?.label]);
 
-  // Render interactive Leaflet route + live Google Traffic tile layer
+  // Initialize Leaflet map once when modal opens with destination
   useEffect(() => {
     if (!target || !dest || !mapRef.current) return;
     if (mapObj.current) {
@@ -220,26 +297,85 @@ export function NavigationModal() {
     }
 
     const map = L.map(mapRef.current, { zoomControl: true, attributionControl: false });
+    map.setView([dest.lat, dest.lng], 13);
     mapObj.current = map;
 
+    const group = L.layerGroup().addTo(map);
+    routeLayerRef.current = group;
+
+    setTimeout(() => map.invalidateSize(), 120);
+
+    return () => {
+      tileLayerRef.current = null;
+      routeLayerRef.current = null;
+      mapObj.current?.remove();
+      mapObj.current = null;
+    };
+  }, [target, dest?.lat, dest?.lng]);
+
+  // Switch Google Maps Traffic / Satellite tiles without destroying map
+  useEffect(() => {
+    const map = mapObj.current;
+    if (!map) return;
+    if (tileLayerRef.current) {
+      map.removeLayer(tileLayerRef.current);
+      tileLayerRef.current = null;
+    }
     const lyrs = mapMode === 'satellite' ? 'y,traffic' : 'm,traffic';
-    L.tileLayer(`https://mt{s}.google.com/vt/lyrs=${lyrs}&x={x}&y={y}&z={z}`, {
+    const tl = L.tileLayer(`https://mt{s}.google.com/vt/lyrs=${lyrs}&x={x}&y={y}&z={z}`, {
       subdomains: ['0', '1', '2', '3'],
       maxZoom: 20,
       zIndex: 1,
     }).addTo(map);
+    tileLayerRef.current = tl;
+  }, [target, dest?.lat, dest?.lng, mapMode]);
 
-    const pts = geometry.length ? geometry : [[origin.lat, origin.lng], [dest.lat, dest.lng]] as [number, number][];
-    L.polyline(pts, { color: '#ffffff', weight: 9, opacity: 0.9 }).addTo(map);
-    L.polyline(pts, { color: '#2563EB', weight: 5, opacity: 0.95 }).addTo(map);
+  // Update route polyline and live GPS / destination markers smoothly
+  useEffect(() => {
+    const map = mapObj.current;
+    const group = routeLayerRef.current;
+    if (!map || !group || !dest) return;
 
-    const startIcon = L.divIcon({
-      className: '',
-      iconSize: [28, 28],
-      iconAnchor: [14, 14],
-      html: `<div style="width:28px;height:28px;border-radius:50%;background:#2563EB;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;font-size:13px">🧭</div>`,
-    });
-    L.marker([origin.lat, origin.lng], { icon: startIcon }).bindPopup(`<b>Start:</b> ${origin.label}`).addTo(map);
+    group.clearLayers();
+
+    if (origin) {
+      const pts = geometry.length ? geometry : ([[origin.lat, origin.lng], [dest.lat, dest.lng]] as [number, number][]);
+      L.polyline(pts, { color: '#ffffff', weight: 9, opacity: 0.9 }).addTo(group);
+      L.polyline(pts, { color: '#2563EB', weight: 5, opacity: 0.95 }).addTo(group);
+
+      if (originMode === 'live' && origin.accuracy && origin.accuracy > 5 && origin.accuracy < 500) {
+        L.circle([origin.lat, origin.lng], {
+          radius: origin.accuracy,
+          color: '#2563EB',
+          weight: 1,
+          fillColor: '#3B82F6',
+          fillOpacity: 0.12,
+        }).addTo(group);
+      }
+
+      const startHtml =
+        originMode === 'live'
+          ? `<div style="position:relative;width:28px;height:28px;display:flex;align-items:center;justify-content:center;">
+               <div style="position:absolute;inset:0;border-radius:50%;background:rgba(37,99,235,0.28);"></div>
+               <div style="width:16px;height:16px;border-radius:50%;background:#2563EB;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.4);"></div>
+             </div>`
+          : `<div style="width:28px;height:28px;border-radius:50%;background:#2563EB;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;font-size:13px">🧭</div>`;
+
+      const startIcon = L.divIcon({
+        className: '',
+        iconSize: [28, 28],
+        iconAnchor: [14, 14],
+        html: startHtml,
+      });
+      L.marker([origin.lat, origin.lng], { icon: startIcon }).bindPopup(`<b>Start:</b> ${origin.label}`).addTo(group);
+
+      if (followLive) {
+        map.panTo([origin.lat, origin.lng], { animate: true });
+      } else if (!hasInitialFitRef.current && geometry.length > 0) {
+        hasInitialFitRef.current = true;
+        map.fitBounds(L.latLngBounds(pts), { padding: [36, 36], maxZoom: 16 });
+      }
+    }
 
     const endIcon = L.divIcon({
       className: '',
@@ -247,33 +383,65 @@ export function NavigationModal() {
       iconAnchor: [16, 16],
       html: `<div style="width:32px;height:32px;border-radius:50%;background:#EF4444;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;font-size:15px">📍</div>`,
     });
-    L.marker([dest.lat, dest.lng], { icon: endIcon }).bindPopup(`<b>Destination:</b> ${dest.label}`).addTo(map);
-
-    map.fitBounds(L.latLngBounds(pts), { padding: [36, 36], maxZoom: 16 });
-    setTimeout(() => map.invalidateSize(), 120);
-
-    return () => {
-      mapObj.current?.remove();
-      mapObj.current = null;
-    };
-  }, [target, dest, origin.lat, origin.lng, geometry, mapMode]);
+    L.marker([dest.lat, dest.lng], { icon: endIcon }).bindPopup(`<b>Destination:</b> ${dest.label}`).addTo(group);
+  }, [dest, origin, originMode, geometry, followLive]);
 
   const handleSetCustomOrigin = async () => {
     if (!customStart.trim()) return;
+    stopGpsWatch();
+    setOriginMode('custom');
+    setGpsNotice('');
+    setFollowLive(false);
+    lastRoutedOriginRef.current = null;
+    hasInitialFitRef.current = false;
     const hit = await geocodeRealPlace(customStart.trim());
     if (hit) {
       setOrigin({ lat: hit.lat, lng: hit.lng, label: hit.name });
+    } else {
+      setError(`Could not find starting place "${customStart.trim()}".`);
     }
+  };
+
+  const handleUseLiveGps = () => {
+    setCustomStart('');
+    setFollowLive(false);
+    startLiveGps(true);
+  };
+
+  const handleRecenterOnGps = () => {
+    if (!mapObj.current || !origin) return;
+    setFollowLive(true);
+    mapObj.current.setView([origin.lat, origin.lng], 16, { animate: true });
   };
 
   if (!target) return null;
 
+  // Omit saddr when GPS fell back so external Google Maps uses device Live GPS automatically
   const googleMapsUrl = dest
-    ? `https://maps.google.com/maps?saddr=${origin.lat},${origin.lng}&daddr=${dest.lat},${dest.lng}&dirflg=d`
+    ? origin && originMode !== 'fallback'
+      ? `https://maps.google.com/maps?saddr=${origin.lat},${origin.lng}&daddr=${dest.lat},${dest.lng}&dirflg=d`
+      : `https://maps.google.com/maps?daddr=${dest.lat},${dest.lng}&dirflg=d`
     : 'https://maps.google.com/';
-  const osmUrl = dest
-    ? `https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${origin.lat}%2C${origin.lng}%3B${dest.lat}%2C${dest.lng}`
-    : 'https://www.openstreetmap.org/';
+  const osmUrl =
+    dest && origin
+      ? `https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${origin.lat}%2C${origin.lng}%3B${dest.lat}%2C${dest.lng}`
+      : 'https://www.openstreetmap.org/';
+
+  const gpsStatusTitle =
+    originMode === 'locating'
+      ? 'Locating GPS...'
+      : originMode === 'live'
+        ? 'Live GPS'
+        : originMode === 'custom'
+          ? 'Custom Start'
+          : 'GPS Fallback';
+
+  const gpsStatusSub =
+    originMode === 'locating'
+      ? 'Acquiring live location'
+      : originMode === 'live' && origin?.accuracy
+        ? `My Location (±${origin.accuracy}m)`
+        : origin?.label || 'Waiting...';
 
   return (
     <div className="fixed inset-0 z-[100000] bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
@@ -305,25 +473,54 @@ export function NavigationModal() {
             <div className="bg-blue-50 border border-blue-100 rounded-xl p-2.5 text-center">
               <div className="text-sm font-black text-blue-900 flex items-center justify-center gap-1">
                 <Clock className="w-3.5 h-3.5 text-blue-600" />
-                {loading ? '...' : `${durationMins} min`}
+                {originMode === 'locating' || loading ? '...' : `${durationMins} min`}
               </div>
               <div className="text-[10px] font-semibold text-blue-700">Est. Time</div>
             </div>
             <div className="bg-emerald-50 border border-emerald-100 rounded-xl p-2.5 text-center">
               <div className="text-sm font-black text-emerald-900 flex items-center justify-center gap-1">
                 <Route className="w-3.5 h-3.5 text-emerald-600" />
-                {loading ? '...' : `${distanceKm} km`}
+                {originMode === 'locating' || loading ? '...' : `${distanceKm} km`}
               </div>
               <div className="text-[10px] font-semibold text-emerald-700">Distance</div>
             </div>
-            <div className="bg-gray-50 border border-gray-200 rounded-xl p-2.5 text-center">
+            <div
+              className={`rounded-xl p-2.5 text-center border ${
+                originMode === 'live'
+                  ? 'bg-emerald-50 border-emerald-200'
+                  : originMode === 'fallback'
+                    ? 'bg-amber-50 border-amber-200'
+                    : 'bg-gray-50 border-gray-200'
+              }`}
+            >
               <div className="text-[11px] font-bold text-black truncate flex items-center justify-center gap-1">
-                <LocateFixed className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                GPS Ready
+                <LocateFixed
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    originMode === 'live'
+                      ? 'text-emerald-600'
+                      : originMode === 'locating'
+                        ? 'text-blue-600 animate-pulse'
+                        : 'text-amber-600'
+                  }`}
+                />
+                {gpsStatusTitle}
               </div>
-              <div className="text-[10px] text-gray-500 truncate">{origin.label}</div>
+              <div className="text-[10px] text-gray-500 truncate">{gpsStatusSub}</div>
             </div>
           </div>
+
+          {gpsNotice && (
+            <div className="flex items-center justify-between gap-2 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-[11px] text-amber-900">
+              <span>{gpsNotice}</span>
+              <button
+                type="button"
+                onClick={handleUseLiveGps}
+                className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-bold shrink-0 flex items-center gap-1"
+              >
+                <RefreshCw className="w-3 h-3" /> Live GPS
+              </button>
+            </div>
+          )}
 
           {/* Google Map Layer Toggle */}
           <div className="flex items-center justify-between gap-2">
@@ -351,7 +548,30 @@ export function NavigationModal() {
           </div>
 
           {/* Interactive Google Map */}
-          <div ref={mapRef} className="w-full rounded-2xl overflow-hidden border border-gray-200 relative isolate z-0" style={{ height: 250 }} />
+          <div className="relative rounded-2xl overflow-hidden border border-gray-200">
+            <div ref={mapRef} className="w-full relative isolate z-0" style={{ height: 250 }} />
+            {origin && (
+              <button
+                type="button"
+                onClick={handleRecenterOnGps}
+                className={`absolute bottom-3 right-3 z-[400] px-2.5 py-1.5 rounded-xl text-[11px] font-bold shadow-md flex items-center gap-1 border ${
+                  followLive
+                    ? 'bg-blue-600 text-white border-blue-700'
+                    : 'bg-white/95 text-black border-gray-200 hover:bg-white'
+                }`}
+                title="Center map on current start location"
+              >
+                <LocateFixed className="w-3.5 h-3.5" />
+                {followLive ? 'Following GPS' : 'Center GPS'}
+              </button>
+            )}
+            {originMode === 'locating' && (
+              <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[400] bg-black/80 text-white text-[11px] font-bold px-3 py-1.5 rounded-full flex items-center gap-1.5 shadow">
+                <LocateFixed className="w-3.5 h-3.5 animate-pulse text-blue-400" />
+                Getting live GPS location...
+              </div>
+            )}
+          </div>
 
           {error && (
             <p className="text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
@@ -359,22 +579,35 @@ export function NavigationModal() {
             </p>
           )}
 
-          {/* Optional Custom Origin Switcher */}
-          <div className="flex gap-2">
+          {/* Live GPS Reset + Optional Custom Origin Switcher */}
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              onClick={handleUseLiveGps}
+              className={`px-2.5 py-2 rounded-xl text-xs font-bold shrink-0 flex items-center gap-1 border ${
+                originMode === 'live'
+                  ? 'bg-blue-600 text-white border-blue-600'
+                  : 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100'
+              }`}
+              title="Start from live GPS location"
+            >
+              <LocateFixed className="w-3.5 h-3.5" />
+              Live GPS
+            </button>
             <input
               type="text"
               value={customStart}
               onChange={(e) => setCustomStart(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && handleSetCustomOrigin()}
-              placeholder="Optional: type starting landmark/area..."
-              className="flex-1 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs text-black outline-none focus:border-black"
+              placeholder="Or type custom starting road/area..."
+              className="flex-1 min-w-0 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs text-black outline-none focus:border-black"
             />
             <button
               type="button"
               onClick={handleSetCustomOrigin}
               className="px-3 py-2 bg-black text-white rounded-xl text-xs font-bold shrink-0"
             >
-              Update Start
+              Set Start
             </button>
           </div>
 
@@ -390,7 +623,9 @@ export function NavigationModal() {
                 </span>
               )}
             </div>
-            {steps.length === 0 && !loading ? (
+            {originMode === 'locating' ? (
+              <p className="text-xs text-blue-600 font-medium">Locking onto your live GPS location before plotting route...</p>
+            ) : steps.length === 0 && !loading ? (
               <p className="text-xs text-gray-500">Follow highlighted blue route to destination.</p>
             ) : (
               <div className="max-h-40 overflow-y-auto space-y-1.5 pr-1">
