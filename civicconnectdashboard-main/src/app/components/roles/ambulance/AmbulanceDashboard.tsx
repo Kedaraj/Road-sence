@@ -90,10 +90,10 @@ export function AmbulanceDashboard({ onLogout }: AmbulanceDashboardProps) {
     const socket = api.createSocket();
     socket.on('connect', () => socket.emit('join-role', 'ambulance'));
     socket.on('incident-update', (data: any) => {
+      if (data?.incident?.type === 'accident' && !data.incident.ambulanceRequired) {
+        return;
+      }
       if (data?.type === 'new' && data?.incident) {
-        if (data.incident.type === 'accident' && !data.incident.ambulanceRequired) {
-          return;
-        }
         fetchIncidents();
         const needsAmbulance =
           !data.silent &&
@@ -178,7 +178,7 @@ export function AmbulanceDashboard({ onLogout }: AmbulanceDashboardProps) {
       <div className="p-4 pt-14 pb-28">
         <h2 className="text-2xl font-bold text-black mb-1">Emergency Trips</h2>
         <p className="text-sm text-gray-500 mb-4">Completed medical transports & responses</p>
-        {incidents.filter(i => i.status === 'resolved' || i.status === 'in_progress').map((inc, i) => (
+        {ambulanceIncidents.filter(i => i.status === 'resolved' || i.status === 'in_progress').map((inc, i) => (
           <div key={inc._id || i} className="bg-gray-50 rounded-xl p-3 mb-3 border border-gray-200">
             <div className="flex justify-between items-center">
               <div>
@@ -189,7 +189,7 @@ export function AmbulanceDashboard({ onLogout }: AmbulanceDashboardProps) {
             </div>
           </div>
         ))}
-        {incidents.filter(i => i.status === 'resolved' || i.status === 'in_progress').length === 0 && <p className="text-center text-gray-400 py-8 text-sm">No trip reports yet</p>}
+        {ambulanceIncidents.filter(i => i.status === 'resolved' || i.status === 'in_progress').length === 0 && <p className="text-center text-gray-400 py-8 text-sm">No trip reports yet</p>}
       </div>
     );
 
@@ -232,7 +232,7 @@ export function AmbulanceDashboard({ onLogout }: AmbulanceDashboardProps) {
           </motion.button>
           {/* Stats */}
           <div className="grid grid-cols-3 gap-2">
-            {[{ l: 'Active', v: activeCount, c: 'bg-red-50 text-red-600' }, { l: 'In Progress', v: incidents.filter(i => i.status === 'in_progress').length, c: 'bg-blue-50 text-blue-600' }, { l: 'Resolved', v: incidents.filter(i => i.status === 'resolved').length, c: 'bg-green-50 text-green-600' }].map(s => (
+            {[{ l: 'Active', v: activeCount, c: 'bg-red-50 text-red-600' }, { l: 'In Progress', v: ambulanceIncidents.filter(i => i.status === 'in_progress').length, c: 'bg-blue-50 text-blue-600' }, { l: 'Resolved', v: ambulanceIncidents.filter(i => i.status === 'resolved').length, c: 'bg-green-50 text-green-600' }].map(s => (
               <div key={s.l} className={`${s.c} rounded-2xl p-3 text-center`}><div className="text-xl font-bold">{s.v}</div><div className="text-[10px] font-medium opacity-70">{s.l}</div></div>
             ))}
           </div>

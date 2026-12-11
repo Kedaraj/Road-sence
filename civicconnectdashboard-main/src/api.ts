@@ -1,21 +1,21 @@
 import { io as socketIO, type Socket } from "socket.io-client";
 
 // ─── CivicConnect Dynamic API Service ─────────────────────────────────────────
-const isLocalDev = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+const isViteDev = typeof window !== 'undefined' && window.location.port === '8080';
 const isRenderUnified = typeof window !== 'undefined' && window.location.hostname.endsWith('onrender.com');
 const defaultProductionBackend = 'https://road-sence.onrender.com';
 
 export const API_BASE = (import.meta as any).env?.VITE_API_BASE || (
-  isLocalDev && window.location.port === '8080'
-    ? 'http://localhost:5000/api'
+  isViteDev
+    ? `http://${window.location.hostname}:5001/api`
     : isRenderUnified
     ? '/api'
     : `${defaultProductionBackend}/api`
 );
 
 export const SOCKET_URL = (import.meta as any).env?.VITE_SOCKET_URL || (
-  isLocalDev && window.location.port === '8080'
-    ? 'http://localhost:5000'
+  isViteDev
+    ? `http://${window.location.hostname}:5001`
     : isRenderUnified
     ? (typeof window !== 'undefined' ? window.location.origin : '')
     : defaultProductionBackend

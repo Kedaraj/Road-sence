@@ -68,7 +68,9 @@ router.post('/', auth, async (req, res) => {
   try {
     const { skipAutoAlert, ...body } = req.body;
     const isAccident = body.type === 'accident';
-    const ambulanceRequired = isAccident ? Boolean(body.ambulanceRequired) : false;
+    const ambulanceRequired = isAccident
+      ? (body.ambulanceRequired === true || body.ambulanceRequired === 'true')
+      : false;
 
     const incident = new Incident({
       ...body,

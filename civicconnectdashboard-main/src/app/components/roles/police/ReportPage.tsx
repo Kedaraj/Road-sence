@@ -6,6 +6,7 @@ import { api } from '../../../../api';
 
 export function ReportPage() {
   const [incidentType, setIncidentType] = useState('');
+  const [ambulanceRequired, setAmbulanceRequired] = useState(false);
   const [description, setDescription] = useState('');
   const [severity, setSeverity] = useState('medium');
   const [loading, setLoading] = useState(false);
@@ -48,6 +49,7 @@ export function ReportPage() {
       const loc = liveLocation || { lat: 15.8497, lng: 74.4977, address: "Belagavi" };
       await api.createIncident({
         type: incidentType,
+        ambulanceRequired: incidentType === 'accident' ? ambulanceRequired : false,
         title: `${incidentTypes.find(t => t.id === incidentType)?.label} — ${loc.address.split(",")[0]}`,
         description,
         location: { lat: loc.lat, lng: loc.lng, address: loc.address },
@@ -56,7 +58,11 @@ export function ReportPage() {
 
       // Send appropriate alert
       if (incidentType === 'accident') {
-        toast.success('🚨 Incident reported! Ambulance & Police alerted!');
+        toast.success(
+          ambulanceRequired
+            ? '🚨 Incident reported! Ambulance & Police alerted!'
+            : '🚔 Incident reported! Traffic Police notified (Not sent to Ambulance).'
+        );
       } else if (incidentType === 'traffic_jam') {
         toast.success('🚔 Incident reported! Traffic units notified!');
       } else {
@@ -79,7 +85,7 @@ export function ReportPage() {
         </motion.div>
         <h2 className="text-2xl font-bold text-black mb-2">Report Submitted!</h2>
         <p className="text-gray-500 text-center mb-6">Relevant authorities have been notified and will respond shortly.</p>
-        <button onClick={() => { setSubmitted(false); setIncidentType(''); setDescription(''); }}
+        <button onClick={() => { setSubmitted(false); setIncidentType(''); setAmbulanceRequired(false); setDescription(''); }}
           className="w-full py-4 bg-black text-white rounded-2xl font-semibold">
           Submit Another Report
         </button>
@@ -101,7 +107,7 @@ export function ReportPage() {
           <div className="grid grid-cols-2 gap-3">
             {incidentTypes.map((type) => (
               <motion.button key={type.id} whileTap={{ scale: 0.95 }}
-                onClick={() => setIncidentType(type.id)}
+                onClick={() => { setIncidentType(type.id); if (type.id !== 'accident') setAmbulanceRequired(false); }}
                 className={`p-4 rounded-xl border-2 flex items-center gap-3 transition-all ${
                   incidentType === type.id ? 'border-black bg-gray-50' : 'border-gray-200 bg-white'
                 }`}>
@@ -119,6 +125,32 @@ export function ReportPage() {
             ))}
           </div>
         </div>
+
+        {incidentType === 'accident' && (
+          <div
+            onClick={() => setAmbulanceRequired(v => !v)}
+            className={`p-3.5 rounded-xl border-2 cursor-pointer transition-all flex items-center justify-between gap-3 ${
+              ambulanceRequired ? 'bg-red-50 border-red-500' : 'bg-gray-50 border-gray-200'
+            }`}
+          >
+            <div className="min-w-0">
+              <div className="text-sm font-bold text-black">🚑 Ambulance Required?</div>
+              <p className="text-xs text-gray-500">
+                {ambulanceRequired
+                  ? 'Checked: Urgent dispatch sent to Ambulance Driver & Police.'
+                  : 'Unchecked: Sent ONLY to Police (no message sent to Ambulance).'}
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              checked={ambulanceRequired}
+              onChange={(e) => setAmbulanceRequired(e.target.checked)}
+              onClick={(e) => e.stopPropagation()}
+              className="w-5 h-5 accent-red-600 rounded shrink-0 cursor-pointer"
+              aria-label="Ambulance Required"
+            />
+          </div>
+        )}
 
         {/* Live Location */}
         <div>

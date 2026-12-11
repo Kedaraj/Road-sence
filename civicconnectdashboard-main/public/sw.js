@@ -1,4 +1,4 @@
-const CACHE_NAME = 'civicconnect-v2';
+const CACHE_NAME = 'civicconnect-v3';
 const ASSETS = [
   '/',
   '/index.html',
