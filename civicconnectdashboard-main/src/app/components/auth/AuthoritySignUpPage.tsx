@@ -31,6 +31,7 @@ export function AuthoritySignUpPage({
   const [showPassword, setShowPassword] = useState(false);
   const [name, setName] = useState('');
   const [badge, setBadge] = useState('');
+  const [inviteCode, setInviteCode] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -55,6 +56,7 @@ export function AuthoritySignUpPage({
     try {
       const data = await api.register(name.trim(), email.trim(), password, selectedDept.id, {
         ...(badge.trim() ? { badge: badge.trim() } : {}),
+        ...(inviteCode.trim() ? { inviteCode: inviteCode.trim() } : {}),
         department: selectedDept.department,
       });
       setSuccess(`${selectedDept.name} account created! Opening command dashboard...`);
@@ -195,6 +197,23 @@ export function AuthoritySignUpPage({
                   onChange={(e) => setBadge(e.target.value)}
                   className="w-full bg-slate-50 border border-slate-200 rounded-2xl pl-12 pr-4 py-3.5 text-black placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900"
                   placeholder={`e.g. ${selectedDept.badgeHint}`}
+                />
+              </div>
+            </div>
+
+            {/* Department Invite Code */}
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5">
+                Department Authorization Code (If Configured)
+              </label>
+              <div className="relative">
+                <Shield className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
+                <input
+                  type="password"
+                  value={inviteCode}
+                  onChange={(e) => setInviteCode(e.target.value)}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-2xl pl-12 pr-4 py-3.5 text-black placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900"
+                  placeholder="Enter department invite code if required"
                 />
               </div>
             </div>

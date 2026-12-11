@@ -6,10 +6,9 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { toast } from 'sonner';
-import { io as socketIO } from 'socket.io-client';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { api, SOCKET_URL, API_BASE } from '../../../../api';
+import { api } from '../../../../api';
 import { ProfilePage } from './ProfilePage';
 import { IncidentPopup } from './IncidentPopup';
 
@@ -46,7 +45,8 @@ function ZoneMap({ incidents, zones, onSelect }: { incidents: any[]; zones: any[
     }
     const map = L.map(ref.current, { zoomControl: false, attributionControl: false }).setView([15.85, 74.50], 13);
     m.current = map;
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18 }).addTo(map);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, zIndex: 1 }).addTo(map);
+    L.tileLayer('https://mt{s}.google.com/vt/lyrs=m,traffic&x={x}&y={y}&z={z}', { subdomains: ['0', '1', '2', '3'], maxZoom: 20, zIndex: 2 }).addTo(map);
     const pc: Record<string, string> = { high: '#EF4444', medium: '#F97316', low: '#22C55E' };
     const pts: [number, number][] = [];
 
@@ -108,10 +108,7 @@ export function ConstructionDashboard({ onLogout }: ConstructionDashboardProps) 
   const [reportSearch, setReportSearch] = useState('');
   const [gpsLocation, setGpsLocation] = useState<{ lat: number; lng: number; address: string } | null>(null);
   const [gpsLoading, setGpsLoading] = useState(false);
-  const [zones, setZones] = useState<any[]>([
-    { id: 1, name: 'Angol Road Repair', location: 'Angol Main Road, Belagavi', lat: 15.8380, lng: 74.4950, status: 'active', workers: 12, progress: 45, endDate: '2026-06-15' },
-    { id: 2, name: 'KLE Circle Widening', location: 'College Road, KLE', lat: 15.8440, lng: 74.5040, status: 'active', workers: 20, progress: 70, endDate: '2026-05-30' },
-  ]);
+  const [zones, setZones] = useState<any[]>([]);
   const [newZone, setNewZone] = useState({ name: '', location: '' });
 
   const detectGps = () => {
@@ -157,13 +154,17 @@ export function ConstructionDashboard({ onLogout }: ConstructionDashboardProps) 
   const fetch_ = async () => {
     setLoading(true);
     try {
-      const d = await api.getIncidents();
+      const [d, z] = await Promise.all([
+        api.getIncidents().catch(() => []),
+        api.getZones().catch(() => []),
+      ]);
       const l = Array.isArray(d) ? d : d.incidents || d.data || [];
       setIncidents(l.filter((i: any) =>
         ['pothole', 'road_damage', 'waterlogging', 'flood', 'construction'].includes(i.type) ||
         i.title?.toLowerCase().includes('road') ||
         i.title?.toLowerCase().includes('pothole')
       ));
+      setZones(Array.isArray(z) ? z : []);
     } catch {
       setIncidents([]);
     }
@@ -175,7 +176,7 @@ export function ConstructionDashboard({ onLogout }: ConstructionDashboardProps) 
   }, []);
 
   useEffect(() => {
-    const s = socketIO(SOCKET_URL);
+    const s = api.createSocket();
     s.on('connect', () => s.emit('join-role', 'construction'));
 
     s.on('incident-update', (d: any) => {
@@ -230,14 +231,7 @@ export function ConstructionDashboard({ onLogout }: ConstructionDashboardProps) 
 
   const resolve = async (id: string, isBlock: boolean = false) => {
     try {
-      await fetch(`${API_BASE}/incidents/${id}`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(localStorage.getItem('cc_token') ? { Authorization: `Bearer ${localStorage.getItem('cc_token')}` } : {})
-        },
-        body: JSON.stringify({ status: 'resolved' })
-      });
+      await api.updateIncident(id, { status: 'resolved' });
       toast.success(isBlock ? '✅ Road Block cleared! Road opened to public traffic.' : '✅ Citizen report resolved & marked repaired!');
       fetch_();
     } catch {
@@ -252,11 +246,10 @@ export function ConstructionDashboard({ onLogout }: ConstructionDashboardProps) 
     }
     const lat = gpsLocation?.lat || 15.8497;
     const lng = gpsLocation?.lng || 74.4977;
-    const loc = newZone.location.trim() || gpsLocation?.address || 'Belagavi Construction Zone';
+    const loc = newZone.location.trim() || gpsLocation?.address || 'Construction Zone';
 
     try {
-      // 1. Create real Incident so it shows on all citizen & authority maps
-      await api.createIncident({
+      const createdIncident = await api.createIncident({
         title: `🚧 [ROAD BLOCK] ${newZone.name.trim()}`,
         type: 'construction',
         description: `Construction & Road Blockage active at ${loc}. Diversion routes active.`,
@@ -266,28 +259,18 @@ export function ConstructionDashboard({ onLogout }: ConstructionDashboardProps) 
         tags: ['road_block', 'construction', 'detour']
       });
 
-      // 2. Create broadcast Alert specifically targeting citizens & drivers
-      await api.createAlert({
-        title: `🚧 Road Block Alert: ${newZone.name.trim()}`,
-        message: `Road closure / active construction at ${loc}. Please follow diversion routes.`,
-        type: 'traffic',
-        severity: 'high',
-        targetRoles: ['user', 'all'],
-        location: { lat, lng, address: loc }
-      });
-
-      toast.success('🚧 Road block registered & broadcasted to citizens!');
-      setZones(prev => [...prev, {
-        id: Date.now(),
+      await api.createZone({
         name: newZone.name.trim(),
         location: loc,
         lat,
         lng,
-        status: 'active',
         workers: 12,
         progress: 10,
-        endDate: 'TBD'
-      }]);
+        endDate: 'TBD',
+        incidentId: createdIncident?._id,
+      });
+
+      toast.success('🚧 Road block registered & persisted!');
       fetch_();
       setNewZone({ name: '', location: '' });
       setShowAddZone(false);
@@ -469,7 +452,7 @@ export function ConstructionDashboard({ onLogout }: ConstructionDashboardProps) 
 
             <div className="space-y-3">
               {zones.map(z => (
-                <div key={z.id} className="bg-white rounded-2xl p-3.5 border border-gray-200 shadow-xs">
+                <div key={z._id || z.id} className="bg-white rounded-2xl p-3.5 border border-gray-200 shadow-xs">
                   <div className="flex justify-between items-start mb-2">
                     <div>
                       <h4 className="font-bold text-black text-sm">{z.name}</h4>
@@ -508,13 +491,22 @@ export function ConstructionDashboard({ onLogout }: ConstructionDashboardProps) 
                       Direction
                     </button>
                     <button
-                      onClick={() => {
-                        setZones(zones.map(zz =>
-                          zz.id === z.id
-                            ? { ...zz, progress: Math.min(zz.progress + 10, 100), status: zz.progress >= 90 ? 'completed' : 'active' }
-                            : zz
-                        ));
-                        toast.success('Project progress updated!');
+                      onClick={async () => {
+                        const nextProgress = Math.min((z.progress || 0) + 10, 100);
+                        const nextStatus = nextProgress >= 100 ? 'completed' : 'active';
+                        try {
+                          if (z._id) {
+                            await api.updateZone(z._id, { progress: nextProgress, status: nextStatus });
+                          }
+                          setZones(zones.map(zz =>
+                            (zz._id || zz.id) === (z._id || z.id)
+                              ? { ...zz, progress: nextProgress, status: nextStatus }
+                              : zz
+                          ));
+                          toast.success('Project progress updated!');
+                        } catch {
+                          toast.error('Failed to update progress');
+                        }
                       }}
                       className="flex-1 py-1.5 bg-orange-50 hover:bg-orange-100 text-orange-700 border border-orange-200 rounded-xl text-xs font-bold transition-all"
                     >
@@ -853,8 +845,13 @@ export function ConstructionDashboard({ onLogout }: ConstructionDashboardProps) 
                 Manage →
               </button>
             </div>
+            {zones.length === 0 && (
+              <div className="bg-gray-50 border border-gray-100 rounded-xl p-3 text-center text-xs text-gray-400">
+                No active construction zones registered yet.
+              </div>
+            )}
             {zones.map(z => (
-              <div key={z.id} className="bg-orange-50/70 rounded-xl p-3 border border-orange-100 mb-2 flex items-center justify-between">
+              <div key={z._id || z.id} className="bg-orange-50/70 rounded-xl p-3 border border-orange-100 mb-2 flex items-center justify-between">
                 <div>
                   <div className="text-xs font-bold text-black">{z.name}</div>
                   <div className="text-[11px] text-gray-500">{z.location} • {z.progress}%</div>

@@ -1,6 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { api, SOCKET_URL } from "../../../../api";
-import { io as socketIO } from "socket.io-client";
+import { api } from "../../../../api";
 import {
   AlertTriangle, AlertCircle, Bell, Car, MapPin, Navigation2, Map as MapIcon,
   User, Shield, Search, Phone, Mail, Lock, Eye, EyeOff,
@@ -13,7 +12,6 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { toast } from "sonner";
 import { TravelPrediction } from "./TravelPrediction";
-import { BELAGAVI_NODES, runAStar, haversine, type RoadNode, type AStarResult } from "../../../../lib/astar";
 
 // ─── Main Tab Type ────────────────────────────────────────────────────────────
 type MainTab = "home" | "map" | "alerts" | "reports" | "profile" | "ai" | "emergency" | "route" | "track";
@@ -243,24 +241,6 @@ function CityMapLeaflet({ full = false, layer = "traffic" }: { full?: boolean; l
     incidentLayerRef.current = L.layerGroup().addTo(map);
     alertLayerRef.current = L.layerGroup().addTo(map);
 
-    // Belagavi Congestion Hotspots (rendered when traffic layer is enabled)
-    const zones = [
-      { lat: 15.8497, lng: 74.4977, l: "RPD Cross — Heavy Traffic", c: "#EF4444", r: 220 },
-      { lat: 15.8440, lng: 74.5040, l: "College Road — Moderate",    c: "#F97316", r: 180 },
-      { lat: 15.8525, lng: 74.5085, l: "Bogarves — Moderate",        c: "#FBBF24", r: 160 },
-      { lat: 15.8520, lng: 74.5020, l: "Rani Channamma — Heavy",     c: "#EF4444", r: 200 },
-      { lat: 15.8560, lng: 74.5000, l: "Kirloskar Road — Light",     c: "#22C55E", r: 160 },
-      { lat: 15.8380, lng: 74.4950, l: "Angol — Light",              c: "#22C55E", r: 170 },
-      { lat: 15.8600, lng: 74.4900, l: "Khanapur Rd — Light",        c: "#22C55E", r: 160 },
-    ];
-    if (trafficEnabled) {
-      zones.forEach(z => {
-        L.circle([z.lat, z.lng], { radius: z.r, color: z.c, fillColor: z.c, fillOpacity: 0.14, weight: 2 })
-          .addTo(map)
-          .bindPopup(`<b>🚦 ${z.l}</b>`);
-      });
-    }
-
     // Initial load + periodic refresh + live Socket.IO updates
     refreshMapData();
     const trafficRefreshInterval = setInterval(() => {
@@ -268,7 +248,7 @@ function CityMapLeaflet({ full = false, layer = "traffic" }: { full?: boolean; l
       refreshMapData();
     }, 60000);
 
-    const socket = socketIO(SOCKET_URL);
+    const socket = api.createSocket();
     socket.on('connect', () => {
       socket.emit('join-role', 'all');
       socket.emit('join-role', 'user');
@@ -372,14 +352,27 @@ function HomeScreen({ setTab }: { setTab: (t: MainTab) => void }) {
   const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
   const [stats, setStats] = useState<any>(null);
   const [recentIncidents, setRecentIncidents] = useState<any[]>([]);
+  const [searchQuery, setSearchQuery] = useState("");
 
   useEffect(() => {
     api.getDashboardStats().then(d => { if (d && !d.message) setStats(d); }).catch(() => {});
-    api.getIncidents({ limit: '5' } as any).then((data: any) => {
+    api.getIncidents({ limit: '20' } as any).then((data: any) => {
       const list = Array.isArray(data) ? data : data.incidents || data.data || [];
-      setRecentIncidents(list.slice(0, 5));
+      setRecentIncidents(list);
     }).catch(() => {});
   }, []);
+
+  const filteredIncidents = recentIncidents
+    .filter((inc) => {
+      if (!searchQuery.trim()) return true;
+      const q = searchQuery.toLowerCase();
+      return (
+        (inc.title || "").toLowerCase().includes(q) ||
+        (inc.type || "").toLowerCase().includes(q) ||
+        (inc.location?.address || "").toLowerCase().includes(q)
+      );
+    })
+    .slice(0, 5);
 
   return (
     <div className="flex flex-col h-full overflow-y-auto no-scrollbar pb-28 bg-white">
@@ -393,7 +386,9 @@ function HomeScreen({ setTab }: { setTab: (t: MainTab) => void }) {
           <div className="flex items-center gap-3">
             <button onClick={() => setTab("alerts")} className="relative w-11 h-11 rounded-2xl bg-zinc-50 border border-zinc-100 flex items-center justify-center">
               <Bell size={18} className="text-black" />
-              <div className="absolute top-2 right-2 w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+              {(stats?.alerts?.active ?? 0) > 0 && (
+                <div className="absolute top-2 right-2 w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+              )}
             </button>
             <div onClick={() => setTab("profile")} className="w-11 h-11 rounded-2xl bg-black text-white flex items-center justify-center text-sm font-bold cursor-pointer shadow-sm">
               {displayName.charAt(0).toUpperCase()}
@@ -405,12 +400,20 @@ function HomeScreen({ setTab }: { setTab: (t: MainTab) => void }) {
         <div className="input-field flex items-center gap-3 px-4 py-3.5">
           <Search size={15} className="text-zinc-400 shrink-0" />
           <input
-            placeholder="Search traffic updates, road hazards, alerts…"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search traffic updates, road hazards, locations…"
             className="flex-1 bg-transparent outline-none text-[13px] text-black placeholder:text-zinc-400 font-medium"
           />
-          <div className="w-7 h-7 rounded-xl bg-black flex items-center justify-center shrink-0">
-            <Navigation2 size={12} className="text-white" />
-          </div>
+          {searchQuery ? (
+            <button type="button" onClick={() => setSearchQuery("")} className="w-7 h-7 rounded-xl bg-zinc-200 flex items-center justify-center shrink-0">
+              <X size={12} className="text-black" />
+            </button>
+          ) : (
+            <button type="button" onClick={() => setTab("map")} className="w-7 h-7 rounded-xl bg-black flex items-center justify-center shrink-0">
+              <Navigation2 size={12} className="text-white" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -446,12 +449,12 @@ function HomeScreen({ setTab }: { setTab: (t: MainTab) => void }) {
         </div>
       </div>
 
-      {/* AI Traffic Insights */}
+      {/* Live City Status */}
       <div className="px-5 mb-5">
         <div className="flex items-center justify-between mb-2.5">
           <div className="flex items-center gap-2">
             <Cpu size={14} className="text-black" />
-            <p className="text-[14px] font-black text-black">AI Traffic Insights</p>
+            <p className="text-[14px] font-black text-black">Live City Status</p>
           </div>
           <div className="flex items-center gap-1.5 bg-zinc-50 border border-zinc-100 rounded-xl px-2.5 py-1">
             <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
@@ -461,10 +464,10 @@ function HomeScreen({ setTab }: { setTab: (t: MainTab) => void }) {
         <div className="bg-white border border-zinc-100 rounded-2xl p-4 shadow-xs">
           <div className="grid grid-cols-2 gap-3">
             {[
-              { label: "Active Incidents", value: stats?.incidents?.active?.toString() || "3", color: "#EF4444" },
-              { label: "Avg Delay", value: "14 min", color: "#F97316" },
-              { label: "City Alerts", value: stats?.alerts?.active?.toString() || "2", color: "#CA8A04" },
-              { label: "Resolved Today", value: stats?.incidents?.resolved?.toString() || "5", color: "#16A34A" },
+              { label: "Active Incidents", value: String(stats?.incidents?.active ?? 0), color: "#EF4444" },
+              { label: "Critical / High", value: String(stats?.incidents?.critical ?? 0), color: "#F97316" },
+              { label: "Active Alerts", value: String(stats?.alerts?.active ?? 0), color: "#CA8A04" },
+              { label: "Resolved Cases", value: String(stats?.incidents?.resolved ?? 0), color: "#16A34A" },
             ].map(({ label, value, color }) => (
               <div key={label} className="bg-zinc-50 rounded-xl p-3 border border-zinc-100">
                 <span className="text-[11px] text-zinc-400 font-semibold">{label}</span>
@@ -480,16 +483,16 @@ function HomeScreen({ setTab }: { setTab: (t: MainTab) => void }) {
         <div className="flex items-center justify-between mb-2.5">
           <p className="text-[14px] font-black text-black">Nearby Live Incidents</p>
           <button onClick={() => setTab("track")} className="text-[12px] font-bold text-black flex items-center gap-0.5 hover:underline">
-            View All <ChevronRight size={13} />
+            My Reports <ChevronRight size={13} />
           </button>
         </div>
         <div className="space-y-2.5">
-          {recentIncidents.length === 0 ? (
+          {filteredIncidents.length === 0 ? (
             <div className="p-4 bg-zinc-50 rounded-2xl text-center text-zinc-400 text-xs">
-              Roads are currently clear in your area.
+              {searchQuery ? "No matching incidents found." : "Roads are currently clear in your area."}
             </div>
           ) : (
-            recentIncidents.map((inc, i) => (
+            filteredIncidents.map((inc, i) => (
               <div key={inc._id || i} className="bg-white border border-zinc-100 rounded-2xl p-3.5 flex items-center gap-3 shadow-xs">
                 {inc.images?.[0] ? (
                   <img src={inc.images[0]} alt="evidence" className="w-12 h-12 rounded-xl object-cover border border-zinc-100 shrink-0" />
@@ -844,7 +847,7 @@ function AlertsScreen() {
   useEffect(() => {
     fetchAlerts();
 
-    const socket = socketIO(SOCKET_URL);
+    const socket = api.createSocket();
     socket.on('connect', () => socket.emit('join-role', 'all'));
     socket.on('new-alert', (newAlert: any) => {
       setAlerts(prev => [newAlert, ...prev]);
@@ -935,6 +938,32 @@ function EmergencyScreen({ setTab }: { setTab: (t: MainTab) => void }) {
   const [sending, setSending] = useState(false);
   const [countdown, setCountdown] = useState(0);
 
+  const getCurrentCoords = (): Promise<{ lat: number; lng: number; address: string }> => {
+    return new Promise((resolve, reject) => {
+      if (!navigator.geolocation) {
+        reject(new Error("Geolocation unavailable"));
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          const lat = pos.coords.latitude;
+          const lng = pos.coords.longitude;
+          let address = `Lat: ${lat.toFixed(5)}, Lng: ${lng.toFixed(5)}`;
+          try {
+            const res = await fetch(`https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json`);
+            const data = await res.json();
+            if (data?.display_name) {
+              address = data.display_name.split(",").slice(0, 3).join(", ");
+            }
+          } catch {}
+          resolve({ lat, lng, address });
+        },
+        () => reject(new Error("Location permission denied")),
+        { enableHighAccuracy: true, timeout: 8000 }
+      );
+    });
+  };
+
   const handleSOS = async () => {
     setSending(true);
     for (let i = 3; i >= 1; i--) {
@@ -943,16 +972,19 @@ function EmergencyScreen({ setTab }: { setTab: (t: MainTab) => void }) {
     }
     setCountdown(0);
     try {
+      const location = await getCurrentCoords();
       await api.createIncident({
         type: "accident",
         title: "🚨 CRITICAL EMERGENCY SOS DISPATCH",
-        description: "Emergency SOS triggered by citizen. Immediate response required.",
-        location: { lat: 15.8497, lng: 74.4977, address: "Belagavi Central Emergency Grid" },
+        description: `Emergency SOS triggered by citizen at ${location.address}. Immediate response required.`,
+        location,
         priority: "critical",
       });
-      toast.success("🚨 EMERGENCY SOS BROADCASTED TO ALL UNITS!");
-    } catch {
-      toast.error("Failed to transmit SOS. Please call 112 directly.");
+      toast.success("🚨 EMERGENCY SOS BROADCASTED WITH LIVE GPS!");
+    } catch (err: any) {
+      toast.error(err?.message === "Location permission denied"
+        ? "GPS permission denied — enable location or call 112 directly."
+        : "Failed to transmit SOS. Please call 112 directly.");
     } finally {
       setSending(false);
     }
@@ -1002,62 +1034,6 @@ function EmergencyScreen({ setTab }: { setTab: (t: MainTab) => void }) {
 // ─── 6. AI Traffic Prediction Screen ──────────────────────────────────────────
 function AIPredictionScreen({ setTab }: { setTab: (t: MainTab) => void }) {
   return <TravelPrediction onBack={() => setTab("home")} />;
-}
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// ─── A* PATHFINDING ALGORITHM (Imported from src/lib/astar.ts) ────────────────
-// ═══════════════════════════════════════════════════════════════════════════════
-
-// ─── A* Route Map Visualizer ─────────────────────────────────────────────────
-function AStarRouteMap({ result, fromNode, toNode }: { result: AStarResult; fromNode: RoadNode; toNode: RoadNode }) {
-  const mapRef = useRef<HTMLDivElement>(null);
-  const mapObj = useRef<L.Map | null>(null);
-
-  useEffect(() => {
-    if (!mapRef.current) return;
-    if (mapObj.current) { mapObj.current.remove(); mapObj.current = null; }
-
-    const allLats = result.path.map(n => n.lat);
-    const allLngs = result.path.map(n => n.lng);
-    const centerLat = (Math.min(...allLats) + Math.max(...allLats)) / 2;
-    const centerLng = (Math.min(...allLngs) + Math.max(...allLngs)) / 2;
-
-    const map = L.map(mapRef.current, { zoomControl: false, attributionControl: false })
-      .setView([centerLat, centerLng], 14);
-    mapObj.current = map;
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18 }).addTo(map);
-
-    // Draw the A* computed route polyline
-    const routeCoords: [number, number][] = result.path.map(n => [n.lat, n.lng]);
-    L.polyline(routeCoords, { color: "#3B82F6", weight: 5, opacity: 0.85, dashArray: undefined }).addTo(map);
-
-    // Start marker (green)
-    const startIcon = L.divIcon({ className: "", iconSize: [32, 32], iconAnchor: [16, 16],
-      html: `<div style="width:32px;height:32px;border-radius:50%;background:#22C55E;border:3px solid #fff;box-shadow:0 3px 8px rgba(0,0,0,0.3);display:flex;align-items:center;justify-content:center;font-size:14px">🚶</div>` });
-    L.marker([fromNode.lat, fromNode.lng], { icon: startIcon }).addTo(map)
-      .bindPopup(`<b>🟢 Start: ${fromNode.name}</b>`).openPopup();
-
-    // End marker (red)
-    const endIcon = L.divIcon({ className: "", iconSize: [32, 32], iconAnchor: [16, 16],
-      html: `<div style="width:32px;height:32px;border-radius:50%;background:#EF4444;border:3px solid #fff;box-shadow:0 3px 8px rgba(0,0,0,0.3);display:flex;align-items:center;justify-content:center;font-size:14px">🏁</div>` });
-    L.marker([toNode.lat, toNode.lng], { icon: endIcon }).addTo(map)
-      .bindPopup(`<b>🔴 Destination: ${toNode.name}</b>`);
-
-    // Intermediate node markers
-    result.path.slice(1, -1).forEach((node, i) => {
-      const stepIcon = L.divIcon({ className: "", iconSize: [24, 24], iconAnchor: [12, 12],
-        html: `<div style="width:24px;height:24px;border-radius:50%;background:#3B82F6;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.25);display:flex;align-items:center;justify-content:center;color:#fff;font-size:9px;font-weight:900">${i + 1}</div>` });
-      L.marker([node.lat, node.lng], { icon: stepIcon }).addTo(map)
-        .bindPopup(`<b>${i + 1}. ${node.name}</b><br/><small>via ${result.roads[i + 1]}</small>`);
-    });
-
-    // Fit map bounds to path
-    map.fitBounds(L.polyline(routeCoords).getBounds(), { padding: [30, 30] });
-
-    return () => { if (mapObj.current) { mapObj.current.remove(); mapObj.current = null; } };
-  }, [result, fromNode, toNode]);
-
-  return <div ref={mapRef} style={{ height: 240, borderRadius: "1rem", overflow: "hidden", border: "1px solid #E4E4E7" }} />;
 }
 
 // ─── 7. Smart Route Finder — Free-text geocoded locations with OSRM real routing ──
@@ -1680,18 +1656,31 @@ function TrackReportScreen({ setTab }: { setTab: (t: MainTab) => void }) {
   const [reports, setReports] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    api.getIncidents().then((d: any) => {
+  const loadMyReports = useCallback(() => {
+    api.getIncidents({ mine: 'true' }).then((d: any) => {
       const list = Array.isArray(d) ? d : d.incidents || d.data || [];
       setReports(list);
     }).catch(() => setReports([])).finally(() => setLoading(false));
   }, []);
 
+  useEffect(() => {
+    loadMyReports();
+    const s = api.createSocket();
+    s.on('connect', () => s.emit('join-role', 'user'));
+    s.on('incident-update', () => loadMyReports());
+    return () => { s.disconnect(); };
+  }, [loadMyReports]);
+
   return (
     <div className="flex flex-col h-full overflow-y-auto no-scrollbar pb-28 px-5 pt-12 bg-white">
-      <div className="mb-4">
-        <p className="text-[11px] text-zinc-400 font-bold uppercase tracking-wider">Status Tracker</p>
-        <h2 className="text-[22px] font-black text-black">My Reports Status</h2>
+      <div className="mb-4 flex items-center justify-between">
+        <div>
+          <p className="text-[11px] text-zinc-400 font-bold uppercase tracking-wider">Status Tracker</p>
+          <h2 className="text-[22px] font-black text-black">My Reports Status</h2>
+        </div>
+        <button onClick={() => setTab("reports")} className="px-3 py-1.5 rounded-xl bg-black text-white text-xs font-bold">
+          + New Report
+        </button>
       </div>
       <div className="space-y-3">
         {loading ? (
@@ -1703,8 +1692,8 @@ function TrackReportScreen({ setTab }: { setTab: (t: MainTab) => void }) {
             <div key={r._id || i} className="card p-4 border border-zinc-100 shadow-xs">
               <div className="flex items-center justify-between mb-1">
                 <span className="text-[13px] font-bold text-black">{r.title || r.type}</span>
-                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${r.status === 'resolved' ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-blue-800'}`}>
-                  {(r.status || 'open').toUpperCase()}
+                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${r.status === 'resolved' || r.status === 'closed' ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-blue-800'}`}>
+                  {(r.status || 'pending').toUpperCase()}
                 </span>
               </div>
               <p className="text-[11px] text-zinc-400">{r.location?.address || 'Location provided'}</p>
@@ -1722,16 +1711,22 @@ function ProfileScreen({ onLogout }: { onLogout?: () => void }) {
   const [name, setName] = useState(currentUser?.name || "Citizen");
   const [isEditing, setIsEditing] = useState(false);
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!name.trim()) {
       toast.error("Name cannot be empty");
       return;
     }
-    const updated = { ...(currentUser || {}), name: name.trim() };
-    api.setUser(updated);
-    setCurrentUser(updated);
-    setIsEditing(false);
-    toast.success("Profile name updated successfully!");
+    const userId = currentUser?._id || currentUser?.id;
+    try {
+      const updated = userId
+        ? await api.updateUser(userId, { name: name.trim() })
+        : { ...(currentUser || {}), name: name.trim() };
+      setCurrentUser({ ...(currentUser || {}), ...updated });
+      setIsEditing(false);
+      toast.success("Profile updated successfully!");
+    } catch (err: any) {
+      toast.error(err.message || "Failed to update profile");
+    }
   };
 
   const handleLogout = () => {
@@ -1788,7 +1783,7 @@ function ProfileScreen({ onLogout }: { onLogout?: () => void }) {
           </div>
         )}
 
-        <p className="text-[12px] text-zinc-400">{currentUser?.email || "citizen@civic.com"}</p>
+        <p className="text-[12px] text-zinc-400">{currentUser?.email || ""}</p>
         <span className="inline-block mt-2 px-3 py-1 bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-bold rounded-full">
           🛡️ Verified Citizen
         </span>
@@ -1889,7 +1884,7 @@ export function CitizenDashboard({ onLogout }: { onLogout?: () => void }) {
   const [activeRoadAlert, setActiveRoadAlert] = useState<any>(null);
 
   useEffect(() => {
-    const socket = socketIO(SOCKET_URL);
+    const socket = api.createSocket();
     socket.on('connect', () => {
       socket.emit('join-role', 'all');
       socket.emit('join-role', 'user');

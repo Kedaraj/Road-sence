@@ -28,15 +28,13 @@ export function AuthoritySignInPage({
   const [selectedDept, setSelectedDept] = useState<AuthorityDepartment>(AUTHORITY_DEPARTMENTS[0]);
   const [showDeptDropdown, setShowDeptDropdown] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const [email, setEmail] = useState(AUTHORITY_DEPARTMENTS[0].email);
-  const [password, setPassword] = useState('password123');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
   const handleSelectDept = (dept: AuthorityDepartment) => {
     setSelectedDept(dept);
-    setEmail(dept.email);
-    setPassword('password123');
     setShowDeptDropdown(false);
     setError('');
   };
@@ -101,7 +99,7 @@ export function AuthoritySignInPage({
             {/* Department Selector */}
             <div>
               <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5">
-                Select Authority Department
+                Authority Department
               </label>
               <div className="relative">
                 <button
@@ -133,20 +131,15 @@ export function AuthoritySignInPage({
                           key={dept.id}
                           type="button"
                           onClick={() => handleSelectDept(dept)}
-                          className={`w-full px-4 py-3 text-left hover:bg-slate-50 transition-colors flex items-center justify-between text-black ${
+                          className={`w-full px-4 py-3 text-left hover:bg-slate-50 transition-colors flex items-center gap-3 text-black ${
                             selectedDept.id === dept.id ? 'bg-blue-50/70 font-semibold' : ''
                           }`}
                         >
-                          <div className="flex items-center gap-3">
-                            <span className="text-2xl">{dept.icon}</span>
-                            <div>
-                              <div className="text-sm font-semibold">{dept.name}</div>
-                              <div className="text-xs text-slate-400">{dept.email}</div>
-                            </div>
+                          <span className="text-2xl">{dept.icon}</span>
+                          <div>
+                            <div className="text-sm font-semibold">{dept.name}</div>
+                            <div className="text-xs text-slate-400">{dept.department}</div>
                           </div>
-                          <span className="text-[11px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded font-mono font-medium">
-                            Quick Select
-                          </span>
                         </button>
                       ))}
                     </motion.div>
@@ -167,7 +160,7 @@ export function AuthoritySignInPage({
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className="w-full bg-slate-50 border border-slate-200 rounded-2xl pl-12 pr-4 py-3.5 text-black placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900"
-                  placeholder="department@civic.com"
+                  placeholder="Enter your official email"
                   required
                 />
               </div>
@@ -185,7 +178,7 @@ export function AuthoritySignInPage({
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="w-full bg-slate-50 border border-slate-200 rounded-2xl pl-12 pr-12 py-3.5 text-black placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900"
-                  placeholder="Enter password"
+                  placeholder="Enter your password"
                   required
                 />
                 <button

@@ -1,11 +1,32 @@
-import { TrendingUp, Activity, Clock } from 'lucide-react';
+import { TrendingUp, Activity, AlertTriangle } from 'lucide-react';
 import { motion } from 'motion/react';
+import { useEffect, useState } from 'react';
+import { api } from '../../../../api';
 
 export function AIInsights() {
+  const [summary, setSummary] = useState({ active: 0, resolved: 0, critical: 0, total: 0 });
+
+  useEffect(() => {
+    api.getDashboardStats()
+      .then((d: any) => {
+        if (d?.incidents) {
+          setSummary({
+            active: d.incidents.active ?? 0,
+            resolved: d.incidents.resolved ?? 0,
+            critical: d.incidents.critical ?? 0,
+            total: d.incidents.total ?? 0,
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const resolutionRate = summary.total > 0 ? Math.round((summary.resolved / summary.total) * 100) : 100;
+
   const stats = [
-    { label: 'Traffic Flow', value: '85%', icon: TrendingUp, color: '#44CC44', bgColor: '#E5FFE5' },
-    { label: 'Active Incidents', value: '12', icon: Activity, color: '#FF4444', bgColor: '#FFE5E5' },
-    { label: 'Response Time', value: '4.2m', icon: Clock, color: '#6B6BFF', bgColor: '#E5E5FF' }
+    { label: 'Resolution Rate', value: `${resolutionRate}%`, icon: TrendingUp, color: '#44CC44', bgColor: '#E5FFE5' },
+    { label: 'Active Incidents', value: String(summary.active), icon: Activity, color: '#FF4444', bgColor: '#FFE5E5' },
+    { label: 'High / Critical', value: String(summary.critical), icon: AlertTriangle, color: '#EA580C', bgColor: '#FFF7ED' },
   ];
 
   return (
@@ -15,7 +36,7 @@ export function AIInsights() {
           <div className="w-6 h-6 bg-black rounded-lg flex items-center justify-center">
             <TrendingUp className="w-4 h-4 text-white" />
           </div>
-          <h3 className="font-semibold text-black">AI Traffic Insights</h3>
+          <h3 className="font-semibold text-black">Live Operations Summary</h3>
         </div>
         <div className="flex items-center gap-1.5">
           <motion.div

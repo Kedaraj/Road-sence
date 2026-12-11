@@ -45,6 +45,23 @@ export default function App() {
     setAppState(state);
   };
 
+  // Restore existing authenticated session on page load
+  useEffect(() => {
+    let active = true;
+    const token = api.getToken();
+    if (!token) return;
+
+    api.getMe().then((me) => {
+      if (!active || !me?.role) return;
+      setUserRole(me.role);
+      setAppState('main');
+    });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
   useEffect(() => {
     const onPopState = () => {
       const next = stateFromPath(window.location.pathname);
@@ -55,6 +72,7 @@ export default function App() {
   }, []);
 
   const handleSplashComplete = () => {
+    if (api.getToken()) return;
     navigateAuth('signin-citizen', '/signin/citizen');
   };
 

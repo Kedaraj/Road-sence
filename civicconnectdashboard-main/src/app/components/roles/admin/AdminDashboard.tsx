@@ -2,10 +2,9 @@ import { useState, useEffect, useRef } from 'react';
 import { Bell, User, BarChart3, TrendingUp, AlertTriangle, Car, Activity, Home, Map, FileText, MapPin, Navigation, X, CheckCircle, Shield, Users, Trash2, LogOut } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { toast } from 'sonner';
-import { io as socketIO } from 'socket.io-client';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { api, SOCKET_URL, API_BASE } from '../../../../api';
+import { api } from '../../../../api';
 import { ProfilePage } from './ProfilePage';
 import { IncidentPopup } from './IncidentPopup';
 
@@ -18,9 +17,7 @@ function CityMap({incidents,onSelect}:{incidents:any[];onSelect:(i:any)=>void}){
     const map=L.map(ref.current,{zoomControl:false,attributionControl:false}).setView([15.85,74.50],13);
     m.current=map; L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,zIndex:1}).addTo(map);
     L.tileLayer('https://mt{s}.google.com/vt/lyrs=m,traffic&x={x}&y={y}&z={z}',{subdomains:['0','1','2','3'],maxZoom:20,zIndex:2}).addTo(map);
-    const zones=[{lat:15.8497,lng:74.4977,l:'RPD Cross',c:'#EF4444'},{lat:15.8440,lng:74.5040,l:'College Rd',c:'#F97316'},{lat:15.8525,lng:74.5085,l:'Bogarves',c:'#FBBF24'},{lat:15.8520,lng:74.5020,l:'Rani Channamma',c:'#EF4444'},{lat:15.8380,lng:74.4950,l:'Angol',c:'#22C55E'}];
-    zones.forEach(z=>{L.circle([z.lat,z.lng],{radius:180,color:z.c,fillColor:z.c,fillOpacity:0.12,weight:2}).addTo(map).bindPopup(`<b>🚦 ${z.l}</b>`);});
-    const pc:Record<string,string>={high:'#EF4444',medium:'#F97316',low:'#22C55E'}; const pts:[number,number][]=[];
+    const pc:Record<string,string>={critical:'#EF4444',high:'#EF4444',medium:'#F97316',low:'#22C55E'}; const pts:[number,number][]=[];
     const te:Record<string,string>={accident:'🚗',traffic_jam:'🚦',pothole:'🕳️',road_damage:'🛣️',waterlogging:'🌊',illegal_parking:'🅿️'};
     incidents.forEach(inc=>{if(!inc.location?.lat)return; const s=inc.status==='resolved'||inc.status==='closed'; const c=s?'#6B7280':(pc[inc.priority]||'#F97316'); const e=s?'✅':(te[inc.type]||'📋');
       const ic=L.divIcon({className:'',html:`<div style="width:28px;height:28px;border-radius:50%;background:${c};border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center;font-size:12px;cursor:pointer">${e}</div>`,iconSize:[28,28],iconAnchor:[14,14]});
@@ -41,37 +38,45 @@ export function AdminDashboard({ onLogout }: AdminDashboardProps) {
   const [page, setPage] = useState('dashboard');
   const [incidents, setIncidents] = useState<any[]>([]);
   const [alerts, setAlerts] = useState<any[]>([]);
+  const [usersList, setUsersList] = useState<any[]>([]);
+  const [activeLocs, setActiveLocs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<any>(null);
   const [alertData, setAlertData] = useState<any>(null);
   const [showBanner, setShowBanner] = useState(false);
   const [filter, setFilter] = useState('all');
-  const user = api.getUser();
-
-  const authHeaders = () => ({'Content-Type':'application/json',...(localStorage.getItem('cc_token')?{Authorization:`Bearer ${localStorage.getItem('cc_token')}`}:{})});
 
   const fetchAll = async () => {
     setLoading(true);
     try { const d = await api.getIncidents(); setIncidents(Array.isArray(d)?d:d.incidents||d.data||[]); } catch { setIncidents([]); }
     try { const a = await api.getAlerts(); setAlerts(Array.isArray(a)?a:a.alerts||a.data||[]); } catch { setAlerts([]); }
+    try { const u = await api.getUsers(); setUsersList(Array.isArray(u)?u:[]); } catch { setUsersList([]); }
+    try { const l = await api.getActiveLocations(); setActiveLocs(Array.isArray(l)?l:[]); } catch { setActiveLocs([]); }
     setLoading(false);
   };
   useEffect(() => { fetchAll(); }, []);
 
   useEffect(() => {
-    const s = socketIO(SOCKET_URL);
+    const s = api.createSocket();
     s.on('connect', () => s.emit('join-role','admin'));
-    s.on('incident-update', (d:any) => { if(d?.type==='new'&&d?.incident){ playAlert(); setAlertData(d.incident); setShowBanner(true); fetchAll(); toast.error(`🚨 ${d.incident.title||d.incident.type}\n📍 ${d.incident.location?.address||''}`,{duration:6000}); setTimeout(()=>setShowBanner(false),15000); } });
+    s.on('incident-update', (d:any) => { if(d?.type==='new'&&d?.incident){ playAlert(); setAlertData(d.incident); setShowBanner(true); fetchAll(); toast.error(`🚨 ${d.incident.title||d.incident.type}\n📍 ${d.incident.location?.address||''}`,{duration:6000}); setTimeout(()=>setShowBanner(false),15000); } else { fetchAll(); } });
     return () => { s.disconnect(); };
   }, []);
 
-  const resolve = async (id:string) => { try { await fetch(`${API_BASE}/incidents/${id}`,{method:'PUT',headers:authHeaders(),body:JSON.stringify({status:'resolved'})}); toast.success('✅ Resolved!'); fetchAll(); } catch{toast.error('Failed');} };
-  const deleteInc = async (id:string) => { try { await fetch(`${API_BASE}/incidents/${id}`,{method:'DELETE',headers:authHeaders()}); toast.success('🗑️ Deleted'); fetchAll(); } catch{toast.error('Failed');} };
+  const resolve = async (id:string) => { try { await api.updateIncident(id,{status:'resolved'}); toast.success('✅ Resolved!'); fetchAll(); } catch{toast.error('Failed');} };
+  const deleteInc = async (id:string) => { try { await api.deleteIncident(id); toast.success('🗑️ Deleted'); fetchAll(); } catch{toast.error('Failed');} };
 
-  const open=incidents.filter(i=>i.status==='open'||i.status==='active').length;
+  const open=incidents.filter(i=>i.status==='pending'||i.status==='open'||i.status==='active').length;
   const prog=incidents.filter(i=>i.status==='in_progress').length;
   const solved=incidents.filter(i=>i.status==='resolved'||i.status==='closed').length;
-  const filtered = filter==='all'?incidents:incidents.filter(i=>filter==='open'?(i.status==='open'||i.status==='active'):filter==='resolved'?(i.status==='resolved'||i.status==='closed'):i.status===filter);
+  const filtered = filter==='all'?incidents:incidents.filter(i=>filter==='open'?(i.status==='pending'||i.status==='open'||i.status==='active'):filter==='resolved'?(i.status==='resolved'||i.status==='closed'):i.status===filter);
+
+  const policeCount = usersList.filter(u => u.role === 'police').length;
+  const ambulanceCount = usersList.filter(u => u.role === 'ambulance').length;
+  const constructionCount = usersList.filter(u => u.role === 'construction').length;
+  const citizenCount = usersList.filter(u => u.role === 'user').length;
+  const activeAlertsCount = alerts.filter(a => !a.isResolved).length;
+  const criticalOpenCount = incidents.filter(i => (i.priority === 'critical' || i.priority === 'high') && i.status !== 'resolved' && i.status !== 'closed').length;
 
   const tabs=[{id:'dashboard',icon:Home,label:'Home'},{id:'incidents',icon:AlertTriangle,label:'Incidents'},{id:'map',icon:Map,label:'Map'},{id:'analytics',icon:BarChart3,label:'Analytics'},{id:'profile',icon:User,label:'Profile'}];
 
@@ -126,26 +131,38 @@ export function AdminDashboard({ onLogout }: AdminDashboardProps) {
         </div>
       </div>
     );
-    if(page==='analytics') return (
-      <div className="p-4 pt-14">
-        <h2 className="text-2xl font-bold text-black mb-1">City Analytics</h2>
-        <p className="text-sm text-gray-500 mb-4">AI-powered municipal insights</p>
-        <div className="space-y-3">
-          {[{m:'Traffic Congestion',c:Math.round(open/(incidents.length||1)*100),p:Math.max(0,Math.round(open/(incidents.length||1)*100)-15),col:'red'},{m:'Incident Resolution',c:Math.round(solved/(incidents.length||1)*100),p:Math.min(100,Math.round(solved/(incidents.length||1)*100)+10),col:'green'},{m:'Response Efficiency',c:85,p:92,col:'blue'},{m:'Citizen Satisfaction',c:78,p:85,col:'purple'}].map(item=>(
-            <div key={item.m} className="bg-white rounded-xl p-4 border border-gray-200">
-              <div className="flex justify-between mb-2"><span className="text-black text-sm font-semibold">{item.m}</span><div className="flex items-center gap-2"><span className={`text-sm text-${item.col}-600 font-bold`}>{item.c}%</span><span className="text-xs text-green-500">→ {item.p}%</span></div></div>
-              <div className="h-2 bg-gray-200 rounded-full overflow-hidden"><motion.div initial={{width:0}} animate={{width:`${item.c}%`}} className={`h-full bg-${item.col}-500 rounded-full`}/></div>
-            </div>
-          ))}
+    if(page==='analytics') {
+      const openPct = Math.round(open / (incidents.length || 1) * 100);
+      const solvedPct = Math.round(solved / (incidents.length || 1) * 100);
+      const inProgressPct = Math.round(prog / (incidents.length || 1) * 100);
+      const criticalPct = Math.round(criticalOpenCount / (incidents.length || 1) * 100);
+      const metrics = [
+        { m: 'Open Incidents Share', c: openPct, textClass: 'text-red-600', barClass: 'bg-red-500' },
+        { m: 'In Progress Share', c: inProgressPct, textClass: 'text-blue-600', barClass: 'bg-blue-500' },
+        { m: 'Resolution Rate', c: solvedPct, textClass: 'text-green-600', barClass: 'bg-green-500' },
+        { m: 'High/Critical Open Share', c: criticalPct, textClass: 'text-orange-600', barClass: 'bg-orange-500' },
+      ];
+      return (
+        <div className="p-4 pt-14">
+          <h2 className="text-2xl font-bold text-black mb-1">City Analytics</h2>
+          <p className="text-sm text-gray-500 mb-4">Live database metrics ({incidents.length} total incidents)</p>
+          <div className="space-y-3">
+            {metrics.map(item=>(
+              <div key={item.m} className="bg-white rounded-xl p-4 border border-gray-200">
+                <div className="flex justify-between mb-2"><span className="text-black text-sm font-semibold">{item.m}</span><span className={`text-sm ${item.textClass} font-bold`}>{item.c}%</span></div>
+                <div className="h-2 bg-gray-200 rounded-full overflow-hidden"><motion.div initial={{width:0}} animate={{width:`${item.c}%`}} className={`h-full ${item.barClass} rounded-full`}/></div>
+              </div>
+            ))}
+          </div>
+          <h3 className="font-bold text-black mt-5 mb-2">Incident Breakdown</h3>
+          <div className="grid grid-cols-2 gap-2">
+            {['accident','pothole','traffic_jam','road_damage','waterlogging','illegal_parking','construction','medical'].map(t=>{const c=incidents.filter(i=>i.type===t).length; return(
+              <div key={t} className="bg-gray-50 rounded-xl p-3 border border-gray-100 flex items-center justify-between"><span className="text-sm text-gray-600 capitalize">{t.replace(/_/g,' ')}</span><span className="text-sm font-bold text-black">{c}</span></div>
+            );})}
+          </div>
         </div>
-        <h3 className="font-bold text-black mt-5 mb-2">Incident Breakdown</h3>
-        <div className="grid grid-cols-2 gap-2">
-          {['accident','pothole','traffic_jam','road_damage','waterlogging','illegal_parking'].map(t=>{const c=incidents.filter(i=>i.type===t).length; return(
-            <div key={t} className="bg-gray-50 rounded-xl p-3 border border-gray-100 flex items-center justify-between"><span className="text-sm text-gray-600 capitalize">{t.replace(/_/g,' ')}</span><span className="text-sm font-bold text-black">{c}</span></div>
-          );})}
-        </div>
-      </div>
-    );
+      );
+    }
     // Home
     return (<>
       <div className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-gray-100 p-4 shadow-xs">
@@ -177,33 +194,38 @@ export function AdminDashboard({ onLogout }: AdminDashboardProps) {
         {/* City Map */}
         <div><div className="flex justify-between items-center mb-2"><h3 className="font-bold text-black flex items-center gap-2"><MapPin className="w-4 h-4 text-blue-500"/>City Map</h3><button onClick={()=>setPage('map')} className="text-xs font-bold text-black">Full Map →</button></div>
           <CityMap incidents={incidents} onSelect={setSelected}/></div>
-        {/* Resources */}
+        {/* Registered Units & System Status */}
         <div className="grid grid-cols-2 gap-3">
-          <div className="bg-white border border-gray-200 rounded-xl p-3"><h4 className="text-black font-semibold text-sm mb-2">Active Resources</h4>
-            {[{l:'Police Units',v:'45/50',c:'text-blue-600'},{l:'Ambulances',v:'12/15',c:'text-red-600'},{l:'Construction',v:'8/10',c:'text-orange-600'}].map(r=>(
+          <div className="bg-white border border-gray-200 rounded-xl p-3"><h4 className="text-black font-semibold text-sm mb-2">Registered Accounts</h4>
+            {[{l:'Police Officers',v:String(policeCount),c:'text-blue-600'},{l:'Ambulance Units',v:String(ambulanceCount),c:'text-red-600'},{l:'PWD / Construction',v:String(constructionCount),c:'text-orange-600'},{l:'Citizens',v:String(citizenCount),c:'text-emerald-600'}].map(r=>(
               <div key={r.l} className="flex justify-between text-sm py-1"><span className="text-gray-500">{r.l}</span><span className={`${r.c} font-bold`}>{r.v}</span></div>
             ))}</div>
-          <div className="bg-white border border-gray-200 rounded-xl p-3"><h4 className="text-black font-semibold text-sm mb-2">City Health</h4>
-            {[{l:'Air Quality',v:'Good',c:'text-green-600'},{l:'Noise Level',v:'Moderate',c:'text-yellow-600'},{l:'Traffic Flow',v:open>5?'Congested':'Normal',c:open>5?'text-red-600':'text-green-600'}].map(r=>(
+          <div className="bg-white border border-gray-200 rounded-xl p-3"><h4 className="text-black font-semibold text-sm mb-2">Live Operations</h4>
+            {[{l:'Active Alerts',v:String(activeAlertsCount),c:'text-orange-600'},{l:'Critical / High',v:String(criticalOpenCount),c:'text-red-600'},{l:'Live GPS Units',v:String(activeLocs.length),c:'text-blue-600'},{l:'Resolution Rate',v:`${Math.round(solved/(incidents.length||1)*100)}%`,c:'text-green-600'}].map(r=>(
               <div key={r.l} className="flex justify-between text-sm py-1"><span className="text-gray-500">{r.l}</span><span className={`${r.c} font-bold`}>{r.v}</span></div>
             ))}</div>
         </div>
         {/* Recent Incidents */}
         <div><div className="flex justify-between items-center mb-2"><h3 className="font-bold text-black flex items-center gap-2"><AlertTriangle className="w-4 h-4 text-red-500"/>Recent Incidents</h3><button onClick={()=>setPage('incidents')} className="text-xs font-bold text-red-500">View All →</button></div>
           {loading&&<div className="flex justify-center py-6"><div className="w-5 h-5 border-2 border-black border-t-transparent rounded-full animate-spin"/></div>}
-          {incidents.slice(0,5).map((inc,i)=>{const s=inc.status==='resolved'; return(
+          {!loading&&incidents.length===0&&<div className="bg-gray-50 border border-gray-100 rounded-xl p-4 text-center text-xs text-gray-400">No incidents reported yet.</div>}
+          {incidents.slice(0,5).map((inc,i)=>{const s=inc.status==='resolved'||inc.status==='closed'; return(
             <motion.div key={inc._id||i} initial={{opacity:0}} animate={{opacity:1}} transition={{delay:i*0.04}} onClick={()=>setSelected(inc)}
               className="bg-white rounded-xl border border-gray-200 p-3 mb-2 cursor-pointer hover:shadow-md">
               <div className="flex items-center gap-3"><div className={`w-8 h-8 rounded-lg flex items-center justify-center text-sm ${s?'bg-green-50':'bg-red-50'}`}>{s?'✅':inc.type==='accident'?'🚗':'📋'}</div>
                 <div className="flex-1 min-w-0"><h4 className="font-semibold text-sm text-black truncate">{inc.title||inc.type}</h4><p className="text-xs text-gray-500">{inc.location?.address?.split(',')[0]||'Unknown'}</p></div>
-                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${s?'bg-green-100 text-green-600':'bg-red-100 text-red-600'}`}>{s?'SOLVED':'OPEN'}</span></div>
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${s?'bg-green-100 text-green-600':'bg-red-100 text-red-600'}`}>{s?'SOLVED':(inc.status||'PENDING').toUpperCase()}</span></div>
             </motion.div>
           );})}
         </div>
-        {/* AI Predictions */}
+        {/* Live Operations Summary */}
         <div className="bg-gradient-to-br from-blue-50 to-purple-50 rounded-2xl p-4 border border-blue-100">
-          <h3 className="font-bold text-black flex items-center gap-2 mb-3"><BarChart3 className="w-4 h-4 text-blue-600"/>AI Predictions</h3>
-          {[{t:'Peak congestion expected 5-7 PM at RPD Cross',c:'🔴'},{t:'Pothole reports trending up in Angol area',c:'🟡'},{t:`${solved} incidents resolved this week — ${Math.round(solved/(incidents.length||1)*100)}% rate`,c:'🟢'}].map((p,i)=>(
+          <h3 className="font-bold text-black flex items-center gap-2 mb-3"><BarChart3 className="w-4 h-4 text-blue-600"/>Live Operations Summary</h3>
+          {[
+            { t: `${open} open incident(s) awaiting dispatch, ${prog} in progress`, c: open > 0 ? '🔴' : '🟢' },
+            { t: `${activeAlertsCount} active broadcast alert(s) across city portals`, c: activeAlertsCount > 0 ? '🟡' : '🟢' },
+            { t: `${solved} of ${incidents.length} total incidents resolved (${Math.round(solved / (incidents.length || 1) * 100)}% rate)`, c: '🟢' },
+          ].map((p,i)=>(
             <div key={i} className="flex items-center gap-2 py-1.5"><span>{p.c}</span><span className="text-sm text-gray-700">{p.t}</span></div>
           ))}
         </div>

@@ -2,10 +2,9 @@ import { useState, useEffect, useRef } from 'react';
 import { Bell, User, Siren, MapPin, Hospital, Clock, Zap, Home, Map, CheckCircle, AlertTriangle, Navigation, X, LogOut } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { toast } from 'sonner';
-import { io as socketIO } from 'socket.io-client';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { api, SOCKET_URL, API_BASE } from '../../../../api';
+import { api } from '../../../../api';
 import { ProfilePage } from './ProfilePage';
 import { IncidentPopup } from './IncidentPopup';
 
@@ -33,7 +32,8 @@ function AmbulanceMap({ incidents, onSelect }: { incidents: any[]; onSelect: (i:
     if (mapRef.current) { mapRef.current.remove(); mapRef.current = null; }
     const map = L.map(ref.current, { zoomControl: false, attributionControl: false }).setView([15.85, 74.50], 13);
     mapRef.current = map;
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18 }).addTo(map);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, zIndex: 1 }).addTo(map);
+    L.tileLayer('https://mt{s}.google.com/vt/lyrs=m,traffic&x={x}&y={y}&z={z}', { subdomains: ['0', '1', '2', '3'], maxZoom: 20, zIndex: 2 }).addTo(map);
     // Hospitals
     HOSPITALS.forEach(h => {
       const ic = L.divIcon({ className: '', html: '<div style="width:28px;height:28px;border-radius:50%;background:#3B82F6;border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center;font-size:13px">🏥</div>', iconSize: [28, 28], iconAnchor: [14, 14] });
@@ -87,7 +87,7 @@ export function AmbulanceDashboard({ onLogout }: AmbulanceDashboardProps) {
 
   // Socket.IO real-time alerts
   useEffect(() => {
-    const socket = socketIO(SOCKET_URL);
+    const socket = api.createSocket();
     socket.on('connect', () => socket.emit('join-role', 'ambulance'));
     socket.on('incident-update', (data: any) => {
       if (data?.type === 'new' && data?.incident) {
@@ -104,17 +104,14 @@ export function AmbulanceDashboard({ onLogout }: AmbulanceDashboardProps) {
 
   const handleAccept = async (id: string) => {
     try {
-      await fetch(`${API_BASE}/incidents/${id}`, {
-        method: 'PUT', headers: { 'Content-Type': 'application/json', ...(localStorage.getItem('cc_token') ? { Authorization: `Bearer ${localStorage.getItem('cc_token')}` } : {}) },
-        body: JSON.stringify({ status: 'in_progress', assignedTo: user?._id }),
-      });
+      await api.updateIncident(id, { status: 'in_progress', assignedTo: user?._id });
       toast.success('🚑 Emergency accepted! Navigating...');
       setEmergencyMode(true);
       fetchIncidents();
     } catch { toast.error('Failed to accept'); }
   };
 
-  const activeCount = incidents.filter(i => i.status === 'open' || i.status === 'active').length;
+  const activeCount = incidents.filter(i => i.status === 'pending' || i.status === 'open' || i.status === 'active').length;
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
 

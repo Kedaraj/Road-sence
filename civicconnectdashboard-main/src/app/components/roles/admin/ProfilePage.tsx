@@ -14,20 +14,26 @@ export function ProfilePage({ onLogout }: ProfilePageProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [editVal, setEditVal] = useState(name);
 
-  const userEmail = currentUser?.email || 'admin@civic.com';
-  const userBadge = currentUser?.badge || 'ADM-001';
+  const userEmail = currentUser?.email || '';
+  const userBadge = currentUser?.badge || 'N/A';
 
-  const handleSaveName = () => {
+  const handleSaveName = async () => {
     if (!editVal.trim()) {
       toast.error('Name cannot be empty');
       return;
     }
-    const updated = { ...(currentUser || {}), name: editVal.trim() };
-    api.setUser(updated);
-    setCurrentUser(updated);
-    setName(editVal.trim());
-    setIsEditing(false);
-    toast.success('Admin profile name updated successfully!');
+    const userId = currentUser?._id || currentUser?.id;
+    try {
+      const updated = userId
+        ? await api.updateUser(userId, { name: editVal.trim() })
+        : { ...(currentUser || {}), name: editVal.trim() };
+      setCurrentUser({ ...(currentUser || {}), ...updated });
+      setName(editVal.trim());
+      setIsEditing(false);
+      toast.success('Profile updated successfully!');
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to update profile');
+    }
   };
 
   const handleLogoutClick = () => {

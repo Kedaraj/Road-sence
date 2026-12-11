@@ -2,8 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { Bell, User, Search, Scan, AlertTriangle, MapPin, Clock, Navigation, CheckCircle, Phone, X, LogOut, Filter, CheckCircle2, ClipboardList } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { toast } from 'sonner';
-import { api, SOCKET_URL, API_BASE } from '../../../../api';
-import { io as socketIO } from 'socket.io-client';
+import { api } from '../../../../api';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { BottomNav } from './BottomNav';
@@ -116,10 +115,10 @@ function IncidentDetailModal({ incident, onClose, onResolve }: { incident: any; 
                 className="flex items-center justify-center gap-2 py-3 bg-emerald-50 rounded-xl text-emerald-600 font-medium text-sm">
                 <CheckCircle className="w-4 h-4" /> Mark Solved
               </button>
-              <button onClick={() => toast.info('Calling dispatch...')}
+              <a href="tel:112"
                 className="flex items-center justify-center gap-2 py-3 bg-blue-50 rounded-xl text-blue-600 font-medium text-sm">
-                <Phone className="w-4 h-4" /> Call Dispatch
-              </button>
+                <Phone className="w-4 h-4" /> Call Dispatch (112)
+              </a>
             </div>
           )}
 
@@ -148,27 +147,10 @@ function IncidentMap({ incidents, onSelectIncident }: { incidents: any[]; onSele
       zIndex: 2,
     }).addTo(map);
 
-    // Belagavi traffic hotspots
-    const trafficZones = [
-      { lat: 15.8497, lng: 74.4977, label: 'RPD Cross — High Traffic', color: '#EF4444' },
-      { lat: 15.8440, lng: 74.5040, label: 'College Road — Congestion', color: '#F97316' },
-      { lat: 15.8525, lng: 74.5085, label: 'Bogarves Circle — Moderate', color: '#FBBF24' },
-      { lat: 15.8520, lng: 74.5020, label: 'Rani Channamma Circle — High', color: '#EF4444' },
-      { lat: 15.8560, lng: 74.5000, label: 'Kirloskar Road — Moderate', color: '#FBBF24' },
-      { lat: 15.8380, lng: 74.4950, label: 'Angol Main Road — Low', color: '#22C55E' },
-      { lat: 15.8600, lng: 74.4900, label: 'Khanapur Road — Low', color: '#22C55E' },
-    ];
-
-    // Add traffic zones as circles
-    trafficZones.forEach(z => {
-      L.circle([z.lat, z.lng], { radius: 200, color: z.color, fillColor: z.color, fillOpacity: 0.15, weight: 2 }).addTo(map)
-        .bindPopup(`<b>🚦 ${z.label}</b>`);
-    });
-
     // Add incident markers
     const withCoords = incidents.filter(i => i.location?.lat && i.location?.lng);
     const typeIcon: Record<string,string> = { accident: '🚗', traffic_jam: '🚦', pothole: '🕳️', road_damage: '🛣️', waterlogging: '🌊', illegal_parking: '🅿️' };
-    const priorityColor: Record<string,string> = { high: '#EF4444', medium: '#F97316', low: '#22C55E' };
+    const priorityColor: Record<string,string> = { critical: '#EF4444', high: '#EF4444', medium: '#F97316', low: '#22C55E' };
 
     withCoords.forEach(inc => {
       const isSolved = inc.status === 'resolved' || inc.status === 'closed';
@@ -184,11 +166,11 @@ function IncidentMap({ incidents, onSelectIncident }: { incidents: any[]; onSele
     });
 
     // Fit bounds
-    const allPoints = [...trafficZones.map(z => [z.lat, z.lng] as [number, number]), ...withCoords.map(i => [i.location.lat, i.location.lng] as [number, number])];
+    const allPoints = withCoords.map(i => [i.location.lat, i.location.lng] as [number, number]);
     if (allPoints.length > 0) {
-      map.fitBounds(allPoints as L.LatLngBoundsExpression, { padding: [30, 30] });
+      map.fitBounds(allPoints as L.LatLngBoundsExpression, { padding: [30, 30], maxZoom: 15 });
     } else {
-      map.setView([15.8500, 74.5000], 14); // Belagavi center
+      map.setView([15.8500, 74.5000], 13);
     }
 
     return () => { if (mapInstance.current) { mapInstance.current.remove(); mapInstance.current = null; } };
@@ -238,7 +220,7 @@ export function PoliceDashboard({ onLogout }: PoliceDashboardProps) {
       const list = Array.isArray(data) ? data : data.incidents || data.data || [];
       setIncidents(list);
       setStats({
-        active: list.filter((i: any) => i.status === 'open' || i.status === 'active').length,
+        active: list.filter((i: any) => i.status === 'pending' || i.status === 'open' || i.status === 'active').length,
         assigned: list.filter((i: any) => i.status === 'in_progress' || i.status === 'assigned').length,
         resolved: list.filter((i: any) => i.status === 'resolved' || i.status === 'closed').length,
         total: list.length,
@@ -280,7 +262,7 @@ export function PoliceDashboard({ onLogout }: PoliceDashboardProps) {
 
   // Socket.IO: real-time alerts
   useEffect(() => {
-    const socket = socketIO(SOCKET_URL);
+    const socket = api.createSocket();
     socket.on('connect', () => {
       socket.emit('join-role', 'police');
     });
@@ -307,18 +289,7 @@ export function PoliceDashboard({ onLogout }: PoliceDashboardProps) {
 
   const handleResolve = async (id: string) => {
     try {
-      const res = await fetch(`${API_BASE}/incidents/${id}`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(localStorage.getItem('cc_token') ? { Authorization: `Bearer ${localStorage.getItem('cc_token')}` } : {}),
-        },
-        body: JSON.stringify({ status: 'resolved' }),
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.message || `HTTP ${res.status}`);
-      }
+      await api.updateIncident(id, { status: 'resolved' });
       toast.success('✅ Case Solved! Incident resolved.');
       fetchIncidents();
     } catch (e: any) {
@@ -338,7 +309,7 @@ export function PoliceDashboard({ onLogout }: PoliceDashboardProps) {
 
   const renderCasesPage = () => {
     const filteredCases = incidents.filter(inc => {
-      if (caseFilter === 'open') return inc.status === 'open' || inc.status === 'active';
+      if (caseFilter === 'open') return inc.status === 'pending' || inc.status === 'open' || inc.status === 'active';
       if (caseFilter === 'in_progress') return inc.status === 'in_progress' || inc.status === 'assigned';
       if (caseFilter === 'resolved') return inc.status === 'resolved' || inc.status === 'closed';
       return true;
@@ -559,7 +530,18 @@ export function PoliceDashboard({ onLogout }: PoliceDashboardProps) {
                 )}
 
                 <div className="space-y-3">
-                  {incidents.slice(0, 10).map((inc, i) => {
+                  {incidents
+                    .filter(inc => {
+                      if (!searchQuery.trim()) return true;
+                      const q = searchQuery.toLowerCase();
+                      return (
+                        inc.title?.toLowerCase().includes(q) ||
+                        inc.location?.address?.toLowerCase().includes(q) ||
+                        inc.type?.toLowerCase().includes(q)
+                      );
+                    })
+                    .slice(0, 10)
+                    .map((inc, i) => {
                     const isSolved = inc.status === 'resolved' || inc.status === 'closed';
                     const colors = isSolved ? { bg: '#E5F5E5', text: '#22C55E' } : getPriorityColor(inc.priority || 'low');
                     return (

@@ -7,8 +7,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { toast } from 'sonner';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { api, SOCKET_URL, API_BASE } from '../../../../api';
-import { io as socketIO } from 'socket.io-client';
+import { api } from '../../../../api';
 
 const BELAGAVI_POLICE_STATIONS = [
   { name: 'Belagavi Traffic Police HQ', location: 'Rani Chennamma Circle, Belagavi', lat: 15.8497, lng: 74.4977, type: 'hq' },
@@ -17,14 +16,6 @@ const BELAGAVI_POLICE_STATIONS = [
   { name: 'Camp Police Station', location: 'Camp Area, Belagavi', lat: 15.8620, lng: 74.5120, type: 'station' },
   { name: 'APMC Police Station', location: 'APMC Market Yard, Belagavi', lat: 15.8750, lng: 74.5200, type: 'station' },
   { name: 'Udyambag Police Station', location: 'Udyambag Industrial Area', lat: 15.8200, lng: 74.4850, type: 'station' },
-];
-
-const TRAFFIC_HOTSPOTS = [
-  { lat: 15.8497, lng: 74.4977, label: 'RPD Cross — Heavy Traffic', color: '#EF4444' },
-  { lat: 15.8440, lng: 74.5040, label: 'College Road — Congestion', color: '#F97316' },
-  { lat: 15.8525, lng: 74.5085, label: 'Bogarves Circle — Moderate Flow', color: '#FBBF24' },
-  { lat: 15.8520, lng: 74.5020, label: 'Rani Chennamma Circle — High Traffic', color: '#EF4444' },
-  { lat: 15.8380, lng: 74.4950, label: 'Angol Main Road — Normal Flow', color: '#22C55E' },
 ];
 
 interface MapPageProps {
@@ -71,7 +62,7 @@ export function MapPage({ incidents: propIncidents, onSelectIncident, onResolve 
 
   // Real-time Socket.IO listener for live police incident updates
   useEffect(() => {
-    const s = socketIO(SOCKET_URL);
+    const s = api.createSocket();
     s.on('connect', () => {
       s.emit('join-role', 'police');
       s.emit('join-role', 'all');
@@ -143,17 +134,6 @@ export function MapPage({ incidents: propIncidents, onSelectIncident, onResolve 
             <div style="font-size:10px;font-weight:700;color:#2563EB;margin-top:4px;background:#EFF6FF;padding:2px 6px;border-radius:6px;display:inline-block;">ACTIVE PATROL SECTOR</div>
           </div>
         `);
-    });
-
-    // Plot Congestion Circles
-    TRAFFIC_HOTSPOTS.forEach(z => {
-      L.circle([z.lat, z.lng], {
-        radius: 220,
-        color: z.color,
-        fillColor: z.color,
-        fillOpacity: 0.12,
-        weight: 2,
-      }).addTo(map).bindPopup(`<b>🚦 ${z.label}</b><br/><small>Belagavi Traffic Corridor</small>`);
     });
 
     setTimeout(() => {

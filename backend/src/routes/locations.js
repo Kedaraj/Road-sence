@@ -4,31 +4,45 @@ const auth = require('../middleware/auth');
 
 const router = express.Router();
 
-// In-memory location store for fast real-time access
+// In-memory location store for fast real-time access (auto-pruned)
 const activeLocations = new Map();
+const LOCATION_TTL_MS = 10 * 60 * 1000;
 
-// POST /api/locations  - update own location
+function pruneLocations() {
+  const cutoff = Date.now() - LOCATION_TTL_MS;
+  for (const [id, loc] of activeLocations) {
+    if (new Date(loc.updatedAt).getTime() <= cutoff) {
+      activeLocations.delete(id);
+    }
+  }
+}
+
+// POST /api/locations - update own location
 router.post('/', auth, async (req, res) => {
   try {
-    const { lat, lng } = req.body;
-    if (!lat || !lng) return res.status(400).json({ message: 'lat and lng required' });
+    const lat = Number(req.body.lat);
+    const lng = Number(req.body.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+      return res.status(400).json({ message: 'Valid lat and lng required' });
+    }
 
-    // Update in-memory
-    activeLocations.set(req.user.id, {
+    pruneLocations();
+
+    const entry = {
       userId: req.user.id,
       role: req.user.role,
-      lat, lng,
+      lat,
+      lng,
       updatedAt: new Date(),
-    });
+    };
+    activeLocations.set(req.user.id, entry);
 
-    // Update in DB (non-blocking)
     User.findByIdAndUpdate(req.user.id, {
       $set: { 'location.lat': lat, 'location.lng': lng, 'location.updatedAt': new Date() }
     }).catch(console.error);
 
-    // Emit to all admins
     const io = req.app.get('io');
-    if (io) io.to('admin').emit('location-update', activeLocations.get(req.user.id));
+    if (io) io.to('admin').emit('location-update', entry);
 
     res.json({ ok: true });
   } catch (err) {
@@ -36,15 +50,11 @@ router.post('/', auth, async (req, res) => {
   }
 });
 
-// GET /api/locations/active - get all active locations (last 10 min)
-router.get('/active', auth, async (req, res) => {
+// GET /api/locations/active - active unit locations (authority only)
+router.get('/active', auth, auth.requireRole('police', 'ambulance', 'construction', 'admin'), async (req, res) => {
   try {
-    const tenMinAgo = new Date(Date.now() - 10 * 60 * 1000);
-    const active = [];
-    for (const [, loc] of activeLocations) {
-      if (new Date(loc.updatedAt) > tenMinAgo) active.push(loc);
-    }
-    res.json(active);
+    pruneLocations();
+    res.json(Array.from(activeLocations.values()));
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
   }

@@ -5,11 +5,18 @@ const auth = require('../middleware/auth');
 const router = express.Router();
 
 // GET /api/alerts
-router.get('/', auth.optional, async (req, res) => {
+router.get('/', auth, async (req, res) => {
   try {
     const filter = {};
     if (req.query.isResolved !== undefined) filter.isResolved = req.query.isResolved === 'true';
     if (req.query.severity) filter.severity = req.query.severity;
+
+    if (req.user.role === 'user') {
+      filter.$or = [
+        { targetRoles: { $in: ['all', 'user'] } },
+        { targetRoles: { $size: 0 } },
+      ];
+    }
 
     const alerts = await Alert.find(filter).sort({ createdAt: -1 }).limit(50);
     res.json(alerts);
@@ -18,18 +25,16 @@ router.get('/', auth.optional, async (req, res) => {
   }
 });
 
-// POST /api/alerts
-router.post('/', auth, async (req, res) => {
+// POST /api/alerts (authority only)
+router.post('/', auth, auth.requireRole('police', 'ambulance', 'construction', 'admin'), async (req, res) => {
   try {
     const alert = new Alert({ ...req.body, createdBy: req.user.id });
     await alert.save();
 
     const io = req.app.get('io');
     if (io) {
-      io.emit('new-alert', alert);
-      (alert.targetRoles || []).forEach(role => {
-        if (role !== 'all') io.to(role).emit('new-alert', alert);
-      });
+      const roles = alert.targetRoles?.length ? alert.targetRoles : ['all'];
+      roles.forEach(role => io.to(role).emit('new-alert', alert));
     }
 
     res.status(201).json(alert);
@@ -38,8 +43,8 @@ router.post('/', auth, async (req, res) => {
   }
 });
 
-// PUT /api/alerts/:id/resolve
-router.put('/:id/resolve', auth, async (req, res) => {
+// PUT /api/alerts/:id/resolve (authority only)
+router.put('/:id/resolve', auth, auth.requireRole('police', 'ambulance', 'construction', 'admin'), async (req, res) => {
   try {
     const alert = await Alert.findByIdAndUpdate(
       req.params.id,

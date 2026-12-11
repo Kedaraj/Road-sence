@@ -1,126 +1,139 @@
 import { AlertTriangle, Clock, MapPin, CheckCircle } from 'lucide-react';
 import { motion } from 'motion/react';
 import { toast } from 'sonner';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { api } from '../../../../api';
 
 export function AlertsPage() {
   const [alerts, setAlerts] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    api.getAlerts().then((data: any[]) => {
-      setAlerts(data.map((a: any, i: number) => ({
-        id: a._id || i,
-        title: a.title,
-        location: a.location?.area || a.location?.address || 'Unknown',
-        time: new Date(a.createdAt).toLocaleString(),
-        priority: a.severity === 'high' ? 'critical' : a.severity,
-        read: !a.isActive
-      })));
-    }).catch(() => {
-      // Fallback demo data if API unavailable
-      setAlerts([
-        { id: 1, title: 'Accident at RPD Cross, Tilakwadi', location: 'RPD Cross, Tilakwadi', time: '5 min ago', priority: 'critical', read: false },
-        { id: 2, title: 'Traffic Congestion Alert', location: 'College Road, KLE Circle', time: '15 min ago', priority: 'high', read: false },
-        { id: 3, title: 'Road Closure Notification', location: 'Rani Channamma Circle', time: '1 hour ago', priority: 'medium', read: true },
-      ]);
-    });
+  const loadAlerts = useCallback(() => {
+    setLoading(true);
+    api.getAlerts()
+      .then((data: any[]) => {
+        if (Array.isArray(data)) {
+          setAlerts(data);
+        } else {
+          setAlerts([]);
+        }
+      })
+      .catch(() => setAlerts([]))
+      .finally(() => setLoading(false));
   }, []);
 
-  const markAsRead = (id: number) => {
-    setAlerts(alerts.map(alert =>
-      alert.id === id ? { ...alert, read: true } : alert
-    ));
-    toast.success('Alert marked as read');
+  useEffect(() => {
+    loadAlerts();
+    const socket = api.createSocket();
+    socket.on('connect', () => socket.emit('join-role', 'police'));
+    socket.on('new-alert', () => loadAlerts());
+    return () => { socket.disconnect(); };
+  }, [loadAlerts]);
+
+  const handleResolve = async (id: string) => {
+    try {
+      await api.resolveAlert(id);
+      toast.success('Alert marked as resolved');
+      loadAlerts();
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to resolve alert');
+    }
   };
 
-  const unreadCount = alerts.filter(a => !a.read).length;
+  const activeCount = alerts.filter(a => !a.isResolved).length;
 
   return (
-    <div className="h-full bg-white">
+    <div className="h-full bg-white pb-24 overflow-y-auto">
       {/* Header */}
       <div className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-gray-200 p-4 shadow-xs">
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-2xl font-bold text-black">Alerts</h2>
-            <p className="text-sm text-gray-500">{unreadCount} unread notifications</p>
+            <p className="text-sm text-gray-500">{activeCount} active alerts</p>
           </div>
           <button
-            onClick={() => {
-              setAlerts(alerts.map(a => ({ ...a, read: true })));
-              toast.success('All alerts marked as read');
-            }}
-            className="px-4 py-2 bg-blue-600 text-white rounded-xl font-medium text-sm"
+            onClick={loadAlerts}
+            className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-black rounded-xl font-medium text-sm"
           >
-            Mark All Read
+            Refresh
           </button>
         </div>
       </div>
 
       {/* Alerts List */}
       <div className="p-4 space-y-3">
-        {alerts.map((alert, i) => (
-          <motion.div
-            key={alert.id}
-            initial={{ opacity: 0, x: -20 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ delay: i * 0.05 }}
-            className={`rounded-xl p-4 border ${
-              alert.read ? 'bg-white border-gray-200' : 'bg-blue-50 border-blue-200'
-            }`}
-          >
-            <div className="flex items-start gap-3">
-              <div className={`w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 ${
-                alert.priority === 'critical' ? 'bg-red-100' :
-                alert.priority === 'high' ? 'bg-orange-100' :
-                alert.priority === 'medium' ? 'bg-yellow-100' : 'bg-gray-100'
-              }`}>
-                <AlertTriangle className={`w-5 h-5 ${
-                  alert.priority === 'critical' ? 'text-red-600' :
-                  alert.priority === 'high' ? 'text-orange-600' :
-                  alert.priority === 'medium' ? 'text-yellow-600' : 'text-gray-600'
-                }`} />
-              </div>
+        {loading ? (
+          <div className="text-center py-12 text-sm text-gray-400">Loading alerts...</div>
+        ) : alerts.length === 0 ? (
+          <div className="text-center py-12 bg-gray-50 rounded-2xl border border-gray-100 p-6">
+            <CheckCircle className="w-10 h-10 text-emerald-500 mx-auto mb-2" />
+            <p className="font-bold text-sm text-black">No Alerts</p>
+            <p className="text-xs text-gray-400 mt-1">All city alerts are currently clear.</p>
+          </div>
+        ) : (
+          alerts.map((alert, i) => (
+            <motion.div
+              key={alert._id || i}
+              initial={{ opacity: 0, x: -20 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ delay: i * 0.04 }}
+              className={`rounded-xl p-4 border ${
+                alert.isResolved ? 'bg-white border-gray-200 opacity-75' : 'bg-blue-50 border-blue-200'
+              }`}
+            >
+              <div className="flex items-start gap-3">
+                <div className={`w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 ${
+                  alert.severity === 'critical' ? 'bg-red-100' :
+                  alert.severity === 'high' ? 'bg-orange-100' :
+                  alert.severity === 'medium' ? 'bg-yellow-100' : 'bg-gray-100'
+                }`}>
+                  <AlertTriangle className={`w-5 h-5 ${
+                    alert.severity === 'critical' ? 'text-red-600' :
+                    alert.severity === 'high' ? 'text-orange-600' :
+                    alert.severity === 'medium' ? 'text-yellow-600' : 'text-gray-600'
+                  }`} />
+                </div>
 
-              <div className="flex-1">
-                <div className="flex items-start justify-between mb-1">
-                  <h4 className="font-semibold text-black">{alert.title}</h4>
-                  {!alert.read && (
-                    <span className="w-2 h-2 bg-blue-600 rounded-full flex-shrink-0 mt-2" />
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-start justify-between gap-2 mb-1">
+                    <h4 className="font-semibold text-black truncate">{alert.title}</h4>
+                    <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full shrink-0 ${
+                      alert.isResolved ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'
+                    }`}>
+                      {alert.isResolved ? 'RESOLVED' : (alert.severity || 'medium')}
+                    </span>
+                  </div>
+
+                  {alert.message && (
+                    <p className="text-xs text-gray-600 mb-2">{alert.message}</p>
                   )}
-                </div>
 
-                <div className="flex items-center gap-1 text-sm text-gray-600 mb-1">
-                  <MapPin className="w-4 h-4" />
-                  <span>{alert.location}</span>
-                </div>
+                  {alert.location?.address && (
+                    <div className="flex items-center gap-1 text-xs text-gray-600 mb-1">
+                      <MapPin className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{alert.location.address}</span>
+                    </div>
+                  )}
 
-                <div className="flex items-center gap-1 text-xs text-gray-500 mb-3">
-                  <Clock className="w-3 h-3" />
-                  <span>{alert.time}</span>
-                </div>
+                  <div className="flex items-center gap-1 text-xs text-gray-500 mb-3">
+                    <Clock className="w-3 h-3" />
+                    <span>{alert.createdAt ? new Date(alert.createdAt).toLocaleString() : ''}</span>
+                  </div>
 
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => toast.info('Viewing alert details')}
-                    className="flex-1 py-2 bg-blue-100 text-blue-600 rounded-lg text-sm font-medium"
-                  >
-                    View Details
-                  </button>
-                  {!alert.read && (
+                  {!alert.isResolved && (
                     <button
-                      onClick={() => markAsRead(alert.id)}
-                      className="px-4 py-2 bg-green-100 text-green-600 rounded-lg text-sm font-medium flex items-center gap-1"
+                      onClick={() => handleResolve(alert._id)}
+                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1"
                     >
                       <CheckCircle className="w-4 h-4" />
-                      Mark Read
+                      Mark Resolved
                     </button>
                   )}
                 </div>
               </div>
-            </div>
-          </motion.div>
-        ))}
+            </motion.div>
+          ))
+        )}
       </div>
     </div>
   );
