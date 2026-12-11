@@ -107,53 +107,109 @@ function extractRoadSummary(route: any): string {
   return names.length ? `via ${names.join(', ')}` : 'Direct highway / city road';
 }
 
-/** Geocode a place, street, junction, or city using Photon OSM (India-prioritized) with Open-Meteo fallback. */
-export async function geocodeRealPlace(
-  query: string
-): Promise<{ lat: number; lng: number; name: string } | null> {
-  const q = query.trim();
-  if (!q) return null;
+export type PlaceSuggestion = {
+  lat: number;
+  lng: number;
+  name: string;
+  subtitle: string;
+  fullLabel: string;
+};
+
+async function fetchPhotonAndOpenMeteo(
+  q: string,
+  limit: number,
+  bias: Coordinates
+): Promise<PlaceSuggestion[]> {
+  const results: PlaceSuggestion[] = [];
+  const seen = new Set<string>();
+
+  const pushUnique = (item: PlaceSuggestion) => {
+    const key = `${item.name.toLowerCase()}|${item.lat.toFixed(3)}|${item.lng.toFixed(3)}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      results.push(item);
+    }
+  };
 
   try {
     const res = await fetch(
-      `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=5`
+      `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&lang=en&lat=${bias.lat}&lon=${bias.lng}&limit=10`
     );
     if (res.ok) {
       const data = await res.json();
       const features: any[] = Array.isArray(data?.features) ? data.features : [];
-      const f =
-        features.find((x) => x?.properties?.countrycode === 'IN') ||
-        features[0];
-      const coords = f?.geometry?.coordinates;
-      if (coords && typeof coords[0] === 'number' && typeof coords[1] === 'number') {
+      const prioritized = [
+        ...features.filter((x) => x?.properties?.countrycode === 'IN'),
+        ...features.filter((x) => x?.properties?.countrycode !== 'IN'),
+      ];
+      for (const f of prioritized) {
+        const coords = f?.geometry?.coordinates;
+        if (!coords || typeof coords[0] !== 'number' || typeof coords[1] !== 'number') continue;
         const p = f.properties || {};
-        const name = [p.name, p.city || p.county || p.state, p.country]
+        const primary = (p.name || p.street || p.locality || p.city || p.county || q).trim();
+        const subParts = [p.street !== primary ? p.street : null, p.city || p.district, p.county, p.state, p.country]
+          .filter((v, idx, arr) => Boolean(v) && v !== primary && arr.indexOf(v) === idx);
+        const subtitle = subParts.join(', ');
+        const fullLabel = [primary, p.city || p.county, p.state]
           .filter((v, idx, arr) => Boolean(v) && arr.indexOf(v) === idx)
           .join(', ');
-        return { lat: coords[1], lng: coords[0], name: name || q };
+        pushUnique({ lat: coords[1], lng: coords[0], name: primary, subtitle, fullLabel: fullLabel || primary });
+        if (results.length >= limit) return results;
       }
     }
   } catch {}
 
   try {
     const res = await fetch(
-      `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=3&language=en&format=json`
+      `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=6&language=en&format=json`
     );
     if (res.ok) {
       const d = await res.json();
-      const results: any[] = Array.isArray(d?.results) ? d.results : [];
-      const p = results.find((x) => x.country_code === 'IN') || results[0];
-      if (p) {
-        return {
+      const raw: any[] = Array.isArray(d?.results) ? d.results : [];
+      const prioritized = [
+        ...raw.filter((x) => x.country_code === 'IN'),
+        ...raw.filter((x) => x.country_code !== 'IN'),
+      ];
+      for (const p of prioritized) {
+        const primary = (p.name || q).trim();
+        const subtitle = [p.admin2, p.admin1, p.country].filter((v) => Boolean(v) && v !== primary).join(', ');
+        const fullLabel = [primary, p.admin1, p.country].filter(Boolean).join(', ');
+        pushUnique({
           lat: Number(p.latitude),
           lng: Number(p.longitude),
-          name: [p.name, p.admin1, p.country].filter(Boolean).join(', '),
-        };
+          name: primary,
+          subtitle,
+          fullLabel,
+        });
+        if (results.length >= limit) break;
       }
     }
   } catch {}
 
-  return null;
+  return results.slice(0, limit);
+}
+
+/** Search matching real places/villages/streets/cities (Belagavi/India-prioritized) for autocomplete dropdowns. */
+export async function searchRealPlaces(
+  query: string,
+  limit = 6,
+  bias: Coordinates = { lat: 15.8497, lng: 74.4977 }
+): Promise<PlaceSuggestion[]> {
+  const q = query.trim();
+  if (!q) return [];
+  const hits = await fetchPhotonAndOpenMeteo(q, limit, bias);
+  if (hits.length > 0 || q.length < 5) return hits;
+  // Retry trimming 1 trailing character so minor spelling variations (e.g. "koligudd") still return suggestions
+  return fetchPhotonAndOpenMeteo(q.slice(0, -1), limit, bias);
+}
+
+/** Geocode a single best-matching place, street, junction, or city using `searchRealPlaces`. */
+export async function geocodeRealPlace(
+  query: string
+): Promise<{ lat: number; lng: number; name: string } | null> {
+  const hits = await searchRealPlaces(query, 1);
+  if (!hits.length) return null;
+  return { lat: hits[0].lat, lng: hits[0].lng, name: hits[0].fullLabel };
 }
 
 /**

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { api, formatIssueType, getWorkProgress, openDirections } from "../../../../api";
-import { geocodeRealPlace, fetchRealDrivingRoutes, type RealDrivingRoute } from "../../../../lib/travel";
+import { geocodeRealPlace, fetchRealDrivingRoutes, type PlaceSuggestion, type RealDrivingRoute } from "../../../../lib/travel";
+import { PlaceAutocompleteInput } from "../../PlaceAutocompleteInput";
 import { WorkProgressSummary } from "../../WorkProgressEditor";
 import {
   AlertTriangle, AlertCircle, Bell, Car, MapPin, Navigation2, Map as MapIcon,
@@ -1427,6 +1428,8 @@ function MyVehiclePanel({ vehicle, setVehicle, routes, activeIdx }: {
 function RouteDirectionScreen({ setTab }: { setTab: (t: MainTab) => void }) {
   const [fromText, setFromText] = useState('');
   const [toText, setToText] = useState('');
+  const [fromPicked, setFromPicked] = useState<PlaceSuggestion | null>(null);
+  const [toPicked, setToPicked] = useState<PlaceSuggestion | null>(null);
   const [useGPS, setUseGPS] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -1464,14 +1467,22 @@ function RouteDirectionScreen({ setTab }: { setTab: (t: MainTab) => void }) {
           navigator.geolocation.getCurrentPosition(res, rej, { enableHighAccuracy: true, timeout: 10000 })
         );
         origin = { lat: pos.coords.latitude, lng: pos.coords.longitude, name: 'My Location (GPS)' };
+      } else if (fromPicked) {
+        origin = { lat: fromPicked.lat, lng: fromPicked.lng, name: fromPicked.fullLabel };
       } else {
         const o = await geocodeRealPlace(fromText);
-        if (!o) throw new Error(`Could not find "${fromText}". Try a road, landmark, or city name.`);
+        if (!o) throw new Error(`Could not find "${fromText}". Try selecting a place from the suggestions list.`);
         origin = o;
       }
 
-      const dest = await geocodeRealPlace(toText);
-      if (!dest) throw new Error(`Could not find "${toText}". Try a road, landmark, or city name.`);
+      let dest: { lat: number; lng: number; name: string };
+      if (toPicked) {
+        dest = { lat: toPicked.lat, lng: toPicked.lng, name: toPicked.fullLabel };
+      } else {
+        const foundDest = await geocodeRealPlace(toText);
+        if (!foundDest) throw new Error(`Could not find "${toText}". Try selecting a place from the suggestions list.`);
+        dest = foundDest;
+      }
 
       const r = await fetchRealDrivingRoutes(origin, dest);
       if (!r.length) throw new Error('No route found. Check your locations and try again.');
@@ -1504,9 +1515,10 @@ function RouteDirectionScreen({ setTab }: { setTab: (t: MainTab) => void }) {
       <div className="space-y-2.5 mb-3">
         <div>
           <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider mb-1 block">🟢 Starting From</label>
-          <input
+          <PlaceAutocompleteInput
             value={useGPS ? '' : fromText}
-            onChange={e => { setFromText(e.target.value); setRoutes([]); }}
+            onChange={v => { setFromText(v); setFromPicked(null); setRoutes([]); }}
+            onSelectPlace={place => { setFromPicked(place); setError(''); setRoutes([]); }}
             disabled={useGPS || loading}
             placeholder={useGPS ? '📍 My Current Location (GPS)' : 'e.g. RPD Cross Belagavi, Hubli Station...'}
             className="w-full bg-zinc-50 border border-zinc-200 focus:border-black rounded-xl px-3 py-2.5 text-xs font-bold text-black outline-none transition-all"
@@ -1518,11 +1530,12 @@ function RouteDirectionScreen({ setTab }: { setTab: (t: MainTab) => void }) {
         </div>
         <div>
           <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider mb-1 block">🔴 Destination</label>
-          <input
+          <PlaceAutocompleteInput
             value={toText}
-            onChange={e => { setToText(e.target.value); setRoutes([]); }}
+            onChange={v => { setToText(v); setToPicked(null); setRoutes([]); }}
+            onSelectPlace={place => { setToPicked(place); setError(''); setRoutes([]); }}
             disabled={loading}
-            placeholder="e.g. Dharwad, Goa, Bengaluru, Mysuru..."
+            placeholder="e.g. Koligudda, Dharwad, Goa, Bengaluru..."
             className="w-full bg-zinc-50 border border-zinc-200 focus:border-black rounded-xl px-3 py-2.5 text-xs font-bold text-black outline-none transition-all"
           />
         </div>

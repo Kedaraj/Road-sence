@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Clock, LocateFixed, MapPin, Navigation, RefreshCw, Route, X, ExternalLink } from 'lucide-react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { geocodeRealPlace, haversineDistance } from '../../lib/travel';
+import { geocodeRealPlace, haversineDistance, type PlaceSuggestion } from '../../lib/travel';
+import { PlaceAutocompleteInput } from './PlaceAutocompleteInput';
 
 export interface NavigateTarget {
   lat?: number | string | null;
@@ -594,14 +595,24 @@ export function NavigationModal() {
               <LocateFixed className="w-3.5 h-3.5" />
               Live GPS
             </button>
-            <input
-              type="text"
-              value={customStart}
-              onChange={(e) => setCustomStart(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && handleSetCustomOrigin()}
-              placeholder="Or type custom starting road/area..."
-              className="flex-1 min-w-0 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs text-black outline-none focus:border-black"
-            />
+            <div className="flex-1 min-w-0">
+              <PlaceAutocompleteInput
+                value={customStart}
+                onChange={setCustomStart}
+                onSelectPlace={(place: PlaceSuggestion) => {
+                  stopGpsWatch();
+                  setOriginMode('custom');
+                  setGpsNotice('');
+                  setFollowLive(false);
+                  lastRoutedOriginRef.current = null;
+                  hasInitialFitRef.current = false;
+                  setOrigin({ lat: place.lat, lng: place.lng, label: place.fullLabel });
+                }}
+                onEnter={handleSetCustomOrigin}
+                placeholder="Or type custom starting road/area..."
+                className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs text-black outline-none focus:border-black"
+              />
+            </div>
             <button
               type="button"
               onClick={handleSetCustomOrigin}

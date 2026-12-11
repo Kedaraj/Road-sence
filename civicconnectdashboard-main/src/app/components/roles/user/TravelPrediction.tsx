@@ -13,9 +13,11 @@ import {
   geocodeRealPlace,
   fetchRealDrivingRoutes,
   type Coordinates,
+  type PlaceSuggestion,
   type RouteReport,
 } from '../../../../lib/travel';
 import { MultiRouteMap, type MultiRouteData } from './TravelRouteMap';
+import { PlaceAutocompleteInput } from '../../PlaceAutocompleteInput';
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
 type VehicleMileage = {
@@ -95,6 +97,8 @@ async function locate(name: string) {
 export function TravelPrediction({ onBack }: { onBack: () => void }) {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const [fromPicked, setFromPicked] = useState<PlaceSuggestion | null>(null);
+  const [toPicked, setToPicked] = useState<PlaceSuggestion | null>(null);
   const [date, setDate] = useState(localDate);
   const [useGPS, setUseGPS] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -103,10 +107,15 @@ export function TravelPrediction({ onBack }: { onBack: () => void }) {
   const [activeRoute, setActiveRoute] = useState(0);
 
   async function predict(originInput: string, destInput: string, travelDate: string, gpsOrigin?: Coordinates) {
-    const [originPoint, destPoint] = await Promise.all([
-      gpsOrigin ? Promise.resolve({ ...gpsOrigin, name: 'Current GPS Location' }) : locate(originInput),
-      locate(destInput),
-    ]);
+    const originPromise = gpsOrigin
+      ? Promise.resolve({ ...gpsOrigin, name: 'Current GPS Location' })
+      : fromPicked
+        ? Promise.resolve({ lat: fromPicked.lat, lng: fromPicked.lng, name: fromPicked.fullLabel })
+        : locate(originInput);
+    const destPromise = toPicked
+      ? Promise.resolve({ lat: toPicked.lat, lng: toPicked.lng, name: toPicked.fullLabel })
+      : locate(destInput);
+    const [originPoint, destPoint] = await Promise.all([originPromise, destPromise]);
 
     const realRoutes = await fetchRealDrivingRoutes(originPoint, destPoint);
     if (!realRoutes.length) throw new Error('No driving route found between these locations.');
@@ -258,12 +267,13 @@ export function TravelPrediction({ onBack }: { onBack: () => void }) {
         <form onSubmit={submit} className="space-y-3.5 bg-zinc-50 border border-zinc-200/80 rounded-2xl p-4 mb-6 shadow-sm">
           <div>
             <label htmlFor="travel-from" className="block text-xs font-bold text-black uppercase tracking-wider mb-1.5">Starting From</label>
-            <input
+            <PlaceAutocompleteInput
               id="travel-from"
               placeholder={useGPS ? '📍 My Current Location' : 'e.g. Belagavi, RPD Cross, Hubballi'}
               value={useGPS ? '' : from}
               disabled={useGPS || loading}
-              onChange={e => { setFrom(e.target.value); setResult(null); }}
+              onChange={v => { setFrom(v); setFromPicked(null); setResult(null); }}
+              onSelectPlace={place => { setFromPicked(place); setError(''); setResult(null); }}
               className="w-full bg-white border border-zinc-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-black outline-none focus:border-black"
             />
             <label className="flex items-center gap-2 mt-2 text-xs text-zinc-500 cursor-pointer font-medium">
@@ -274,11 +284,12 @@ export function TravelPrediction({ onBack }: { onBack: () => void }) {
 
           <div>
             <label htmlFor="travel-to" className="block text-xs font-bold text-black uppercase tracking-wider mb-1.5">Destination</label>
-            <input
+            <PlaceAutocompleteInput
               id="travel-to"
-              placeholder="e.g. Hubballi, Dharwad, Goa, Pune, Bengaluru"
+              placeholder="e.g. Hubballi, Koligudda, Dharwad, Goa, Bengaluru"
               required minLength={2} value={to} disabled={loading}
-              onChange={e => { setTo(e.target.value); setResult(null); }}
+              onChange={v => { setTo(v); setToPicked(null); setResult(null); }}
+              onSelectPlace={place => { setToPicked(place); setError(''); setResult(null); }}
               className="w-full bg-white border border-zinc-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-black outline-none focus:border-black"
             />
           </div>
