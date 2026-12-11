@@ -124,6 +124,7 @@ function IncidentDetailModal({
           {onUpdate && (
             <WorkProgressEditor
               incident={incident}
+              role="police"
               accentColor="blue"
               onSave={async (data) => {
                 await onUpdate(incident._id, data);

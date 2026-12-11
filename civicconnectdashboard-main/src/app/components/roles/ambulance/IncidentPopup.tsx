@@ -65,6 +65,7 @@ export function IncidentPopup({
           {onUpdate && (
             <WorkProgressEditor
               incident={incident}
+              role="ambulance"
               accentColor="red"
               onSave={async (data) => {
                 await onUpdate(incident._id, data);

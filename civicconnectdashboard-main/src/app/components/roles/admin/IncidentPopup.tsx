@@ -132,6 +132,7 @@ export function IncidentPopup({ incident, onClose, onResolve, onUpdate, onDelete
           {onUpdate && (
             <WorkProgressEditor
               incident={incident}
+              role="admin"
               showStatusControl={true}
               showNotesField={true}
               accentColor="black"

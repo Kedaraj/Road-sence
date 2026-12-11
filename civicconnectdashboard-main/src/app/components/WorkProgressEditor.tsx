@@ -2,25 +2,88 @@ import { useState } from 'react';
 import { CheckCircle2, ClipboardCheck, Clock } from 'lucide-react';
 import { getWorkProgress } from '../../api';
 
+export type AuthorityRole = 'police' | 'ambulance' | 'construction' | 'admin';
+
+const ROLE_WORK_CONFIG: Record<
+  AuthorityRole,
+  {
+    icon: string;
+    editorTitle: string;
+    reportHeading: string;
+    fieldLabel: string;
+    placeholder: string;
+    buttonLabel: string;
+    badgeBg: string;
+  }
+> = {
+  police: {
+    icon: '🚓',
+    editorTitle: 'Police Officer Work Done & Work Report',
+    reportHeading: 'Police Officer Work Report',
+    fieldLabel: 'Police Officer Work Report (Visible to Citizen & Admin)',
+    placeholder: 'e.g., Officer reached spot, traffic diverted, FIR/challan logged, lane cleared...',
+    buttonLabel: 'Save Police Officer Work Report',
+    badgeBg: 'bg-blue-50 border-blue-200 text-blue-900',
+  },
+  ambulance: {
+    icon: '🚑',
+    editorTitle: 'Ambulance Work Done & Ambulance Report',
+    reportHeading: 'Ambulance Report',
+    fieldLabel: 'Ambulance Report (Visible to Citizen & Admin)',
+    placeholder: 'e.g., Ambulance dispatched, patient stabilized on site, shifted to KLES Hospital...',
+    buttonLabel: 'Save Ambulance Report',
+    badgeBg: 'bg-red-50 border-red-200 text-red-900',
+  },
+  construction: {
+    icon: '🚧',
+    editorTitle: 'Construction Work Done & Work Report',
+    reportHeading: 'Construction Work Report',
+    fieldLabel: 'Construction / PWD Work Report (Visible to Citizen & Admin)',
+    placeholder: 'e.g., Repair crew deployed, asphalt filling / drainage clearing completed, road opened...',
+    buttonLabel: 'Save Construction Work Report',
+    badgeBg: 'bg-orange-50 border-orange-200 text-orange-900',
+  },
+  admin: {
+    icon: '🏛️',
+    editorTitle: 'Admin Work Done & Official Report',
+    reportHeading: 'Admin Work Report',
+    fieldLabel: 'Admin Official Report (Visible to Citizen)',
+    placeholder: 'e.g., Reviewed department actions, verified resolution, case closed...',
+    buttonLabel: 'Save Admin Work Report',
+    badgeBg: 'bg-slate-50 border-slate-200 text-slate-900',
+  },
+};
+
 interface WorkProgressEditorProps {
   incident: any;
+  role?: AuthorityRole;
   onSave: (data: { status?: string; progress: number; workReport: string; notes?: string }) => Promise<void> | void;
   showStatusControl?: boolean;
   showNotesField?: boolean;
   accentColor?: 'black' | 'orange' | 'blue' | 'red';
 }
 
-/** Shared Work Progress (0-100%) and Official Work Report editor for authority modals. */
+/** Shared role-aware Work Progress (0-100%) and Work Report editor for authority modals. */
 export function WorkProgressEditor({
   incident,
+  role,
   onSave,
   showStatusControl = true,
   showNotesField = false,
   accentColor = 'black',
 }: WorkProgressEditorProps) {
-  const [progress, setProgress] = useState<number>(() => getWorkProgress(incident));
-  const [status, setStatus] = useState<string>(incident.status || 'pending');
-  const [workReport, setWorkReport] = useState<string>(incident.workReport || '');
+  const cfg = role ? ROLE_WORK_CONFIG[role] : null;
+  const existingRoleEntry = role ? incident?.roleReports?.[role] : null;
+
+  const [progress, setProgress] = useState<number>(() =>
+    typeof existingRoleEntry?.progress === 'number'
+      ? existingRoleEntry.progress
+      : getWorkProgress(incident)
+  );
+  const [status, setStatus] = useState<string>(existingRoleEntry?.status || incident.status || 'pending');
+  const [workReport, setWorkReport] = useState<string>(
+    existingRoleEntry?.report || incident.workReport || ''
+  );
   const [notes, setNotes] = useState<string>(incident.notes || '');
   const [saving, setSaving] = useState(false);
 
@@ -60,13 +123,13 @@ export function WorkProgressEditor({
 
   return (
     <div className="bg-white border border-gray-200 rounded-xl p-3.5 space-y-3">
-      <div className="flex items-center justify-between">
-        <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500 flex items-center gap-1.5">
-          <ClipboardCheck className="w-3.5 h-3.5 text-emerald-600" />
-          Work Done &amp; Work Report
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] font-bold uppercase tracking-wider text-gray-600 flex items-center gap-1.5">
+          {cfg ? <span>{cfg.icon}</span> : <ClipboardCheck className="w-3.5 h-3.5 text-emerald-600" />}
+          <span>{cfg ? cfg.editorTitle : 'Work Done & Work Report'}</span>
         </span>
         <span
-          className={`text-xs font-black px-2 py-0.5 rounded-full ${
+          className={`text-xs font-black px-2 py-0.5 rounded-full shrink-0 ${
             progress >= 100
               ? 'bg-emerald-100 text-emerald-700'
               : progress > 0
@@ -134,13 +197,17 @@ export function WorkProgressEditor({
 
       <div>
         <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-400 mb-1">
-          Official Work Report (Visible to Citizen)
+          {cfg ? cfg.fieldLabel : 'Official Work Report (Visible to Citizen)'}
         </label>
         <textarea
           value={workReport}
           onChange={(e) => setWorkReport(e.target.value)}
           rows={2}
-          placeholder="Describe work done (e.g., Crew dispatched, asphalt filling in progress, road reopened...)"
+          placeholder={
+            cfg
+              ? cfg.placeholder
+              : 'Describe work done (e.g., Crew dispatched, asphalt filling in progress, road reopened...)'
+          }
           className="w-full bg-gray-50 border border-gray-200 rounded-xl p-2.5 text-xs text-black outline-none focus:border-black resize-none"
         />
       </div>
@@ -166,13 +233,13 @@ export function WorkProgressEditor({
         disabled={saving}
         className={`w-full py-2.5 text-white rounded-xl text-xs font-bold disabled:opacity-60 transition-colors ${btnBg[accentColor]}`}
       >
-        {saving ? 'Saving...' : 'Save Progress & Work Report'}
+        {saving ? 'Saving...' : cfg ? cfg.buttonLabel : 'Save Progress & Work Report'}
       </button>
     </div>
   );
 }
 
-/** Shared read-only Work Progress bar, milestone tracker, and work history timeline. */
+/** Shared read-only Work Progress bar, milestone tracker, role-specific reports, and work history timeline. */
 export function WorkProgressSummary({
   incident,
   expanded = false,
@@ -191,6 +258,10 @@ export function WorkProgressSummary({
     { label: 'Working', done: pct >= 50 || incident?.status === 'in_progress' },
     { label: 'Completed', done: pct >= 100 || incident?.status === 'resolved' || incident?.status === 'closed' },
   ];
+
+  const roleEntries = (['police', 'ambulance', 'construction', 'admin'] as AuthorityRole[])
+    .map((r) => ({ role: r, cfg: ROLE_WORK_CONFIG[r], data: incident?.roleReports?.[r] }))
+    .filter((entry) => entry.data && (entry.data.report || typeof entry.data.progress === 'number'));
 
   return (
     <div className="space-y-2.5">
@@ -230,31 +301,61 @@ export function WorkProgressSummary({
         </div>
       </div>
 
-      {(incident?.workReport || incident?.notes || incident?.assignedTo) && (
-        <div className="bg-zinc-50 border border-zinc-200/80 rounded-xl p-2.5 space-y-1">
-          <p className="text-[10px] font-black uppercase tracking-wider text-zinc-500">
-            📋 Official Work Report
-          </p>
-          {incident.workReport ? (
-            <p className="text-xs text-black font-medium leading-relaxed">{incident.workReport}</p>
-          ) : incident.notes ? (
-            <p className="text-xs text-zinc-700 leading-relaxed">{incident.notes}</p>
-          ) : (
-            <p className="text-[11px] text-zinc-500">
-              {pct >= 100
-                ? 'Work has been marked completed by the assigned authority.'
-                : pct > 0
-                ? 'Authority team has started work on this report.'
-                : 'Awaiting authority dispatch and work report update.'}
-            </p>
-          )}
-          {incident.assignedTo?.name && (
-            <p className="text-[10px] text-zinc-500">
-              Assigned Unit: <strong>{incident.assignedTo.name}</strong>
-              {incident.assignedTo.department ? ` (${incident.assignedTo.department})` : ''}
-            </p>
-          )}
+      {/* Role-specific Work Reports (Police Officer Work Report, Ambulance Report, Construction Work Report, Admin Report) */}
+      {roleEntries.length > 0 ? (
+        <div className="space-y-2">
+          {roleEntries.map(({ role, cfg, data }) => (
+            <div key={role} className={`border rounded-xl p-2.5 space-y-1 ${cfg.badgeBg}`}>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-black uppercase tracking-wider">
+                  {cfg.icon} {cfg.reportHeading}
+                </span>
+                {typeof data.progress === 'number' && (
+                  <span className="text-[10px] font-black bg-white/80 px-2 py-0.5 rounded-full">
+                    {data.progress}% Done
+                  </span>
+                )}
+              </div>
+              {data.report && (
+                <p className="text-xs font-medium leading-relaxed text-black">{data.report}</p>
+              )}
+              {(data.updatedByName || data.updatedAt) && (
+                <p className="text-[10px] opacity-75">
+                  {data.updatedByName ? `By ${data.updatedByName}` : ''}
+                  {data.updatedByName && data.updatedAt ? ' • ' : ''}
+                  {data.updatedAt ? new Date(data.updatedAt).toLocaleString() : ''}
+                </p>
+              )}
+            </div>
+          ))}
         </div>
+      ) : (
+        (incident?.workReport || incident?.notes || incident?.assignedTo) && (
+          <div className="bg-zinc-50 border border-zinc-200/80 rounded-xl p-2.5 space-y-1">
+            <p className="text-[10px] font-black uppercase tracking-wider text-zinc-500">
+              📋 Official Work Report
+            </p>
+            {incident.workReport ? (
+              <p className="text-xs text-black font-medium leading-relaxed">{incident.workReport}</p>
+            ) : incident.notes ? (
+              <p className="text-xs text-zinc-700 leading-relaxed">{incident.notes}</p>
+            ) : (
+              <p className="text-[11px] text-zinc-500">
+                {pct >= 100
+                  ? 'Work has been marked completed by the assigned authority.'
+                  : pct > 0
+                  ? 'Authority team has started work on this report.'
+                  : 'Awaiting authority dispatch and work report update.'}
+              </p>
+            )}
+            {incident.assignedTo?.name && (
+              <p className="text-[10px] text-zinc-500">
+                Assigned Unit: <strong>{incident.assignedTo.name}</strong>
+                {incident.assignedTo.department ? ` (${incident.assignedTo.department})` : ''}
+              </p>
+            )}
+          </div>
+        )
       )}
 
       {expanded && logs.length > 0 && (
@@ -263,20 +364,28 @@ export function WorkProgressSummary({
             🕒 Work Update History ({logs.length})
           </p>
           <div className="space-y-1.5 max-h-40 overflow-y-auto">
-            {logs.map((log, idx) => (
-              <div key={idx} className="text-[11px] border-l-2 border-blue-500 pl-2 py-0.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold text-black">
-                    {log.updatedByName || 'Authority'} ({log.progress ?? 0}%)
-                  </span>
-                  <span className="text-[9px] text-zinc-400 flex items-center gap-0.5">
-                    <Clock size={9} />
-                    {log.updatedAt ? new Date(log.updatedAt).toLocaleString() : ''}
-                  </span>
+            {logs.map((log, idx) => {
+              const roleCfg =
+                log.updatedByRole && ROLE_WORK_CONFIG[log.updatedByRole as AuthorityRole]
+                  ? ROLE_WORK_CONFIG[log.updatedByRole as AuthorityRole]
+                  : null;
+              return (
+                <div key={idx} className="text-[11px] border-l-2 border-blue-500 pl-2 py-0.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-black">
+                      {roleCfg ? `${roleCfg.icon} ` : ''}
+                      {log.updatedByName || 'Authority'}
+                      {roleCfg ? ` • ${roleCfg.reportHeading}` : ''} ({log.progress ?? 0}%)
+                    </span>
+                    <span className="text-[9px] text-zinc-400 flex items-center gap-0.5 shrink-0">
+                      <Clock size={9} />
+                      {log.updatedAt ? new Date(log.updatedAt).toLocaleString() : ''}
+                    </span>
+                  </div>
+                  <p className="text-zinc-600">{log.message}</p>
                 </div>
-                <p className="text-zinc-600">{log.message}</p>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

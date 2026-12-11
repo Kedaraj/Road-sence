@@ -277,6 +277,26 @@ router.put('/:id', auth, auth.requireRole('police', 'ambulance', 'construction',
 
       const finalProgress = allowed.progress !== undefined ? allowed.progress : (existing.progress || 0);
       const finalStatus = allowed.status || existing.status;
+      const roleKey = ['police', 'ambulance', 'construction', 'admin'].includes(req.user.role)
+        ? req.user.role
+        : null;
+      const roleReportText =
+        allowed.workReport !== undefined
+          ? allowed.workReport
+          : allowed.notes !== undefined
+          ? allowed.notes
+          : existing.roleReports?.[roleKey]?.report;
+
+      if (roleKey) {
+        allowed[`roleReports.${roleKey}`] = {
+          progress: finalProgress,
+          ...(roleReportText ? { report: roleReportText } : {}),
+          status: finalStatus,
+          updatedByName: updaterName,
+          updatedAt: new Date(),
+        };
+      }
+
       const logMessage =
         allowed.workReport ||
         allowed.notes ||
