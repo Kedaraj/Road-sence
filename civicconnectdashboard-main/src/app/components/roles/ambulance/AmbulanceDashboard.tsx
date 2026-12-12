@@ -7,6 +7,7 @@ import 'leaflet/dist/leaflet.css';
 import { api, isAmbulanceDispatched, formatIssueType, openDirections } from '../../../../api';
 import { ProfilePage } from './ProfilePage';
 import { IncidentPopup } from './IncidentPopup';
+import { ReportedByCard } from '../../ReportedByCard';
 
 const HOSPITALS = [
   { name: 'KLES Hospital, Nehru Nagar', lat: 15.8440, lng: 74.5040, beds: 12, dist: '1.2 km' },
@@ -424,6 +425,7 @@ export function AmbulanceDashboard({ onLogout }: AmbulanceDashboardProps) {
                     <div className="flex-1 min-w-0">
                       <h4 className="font-semibold text-black text-sm truncate">{inc.title || inc.type}</h4>
                       <p className="text-xs text-gray-500 flex items-center gap-1"><MapPin className="w-3 h-3" />{inc.location?.address?.split(',')[0] || 'Unknown'}</p>
+                      <ReportedByCard reportedBy={inc.reportedBy} fallbackPhone={inc.reporterPhone} compact />
                     </div>
                     <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${inc.priority === 'high' ? 'bg-red-100 text-red-600' : 'bg-orange-100 text-orange-600'}`}>{(inc.priority || 'medium').toUpperCase()}</span>
                   </div>

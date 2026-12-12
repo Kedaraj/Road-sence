@@ -2,6 +2,7 @@ import { MapPin, Clock, Navigation, X, CheckCircle, Trash2, Shield, User } from 
 import { motion } from 'motion/react';
 import { isAmbulanceDispatched, openDirections } from '../../../../api';
 import { WorkProgressEditor, WorkProgressSummary } from '../../WorkProgressEditor';
+import { ReportedByCard } from '../../ReportedByCard';
 
 interface IncidentPopupProps {
   incident: any;
@@ -101,13 +102,9 @@ export function IncidentPopup({ incident, onClose, onResolve, onUpdate, onDelete
               <Clock className="w-4 h-4 text-blue-500 shrink-0" />
               <span>{incident.createdAt ? new Date(incident.createdAt).toLocaleString() : 'Just now'}</span>
             </div>
-            {incident.reportedBy && (
-              <div className="pt-1.5 border-t border-gray-200/70 flex items-center gap-2 text-xs text-gray-600">
-                <User className="w-3.5 h-3.5 text-gray-400 shrink-0" />
-                <span>
-                  Reported by <strong>{incident.reportedBy.name || 'User'}</strong> ({incident.reportedBy.role || 'user'})
-                  {incident.reportedBy.email ? ` • ${incident.reportedBy.email}` : ''}
-                </span>
+            {(incident.reportedBy || incident.reporterPhone) && (
+              <div className="pt-1.5 border-t border-gray-200/70">
+                <ReportedByCard reportedBy={incident.reportedBy} fallbackPhone={incident.reporterPhone} />
               </div>
             )}
             {incident.assignedTo && (

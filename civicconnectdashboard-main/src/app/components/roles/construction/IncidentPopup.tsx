@@ -2,6 +2,7 @@ import { MapPin, Clock, Navigation, X, CheckCircle, Phone } from 'lucide-react';
 import { motion } from 'motion/react';
 import { openDirections } from '../../../../api';
 import { WorkProgressEditor, WorkProgressSummary } from '../../WorkProgressEditor';
+import { ReportedByCard } from '../../ReportedByCard';
 
 export function IncidentPopup({
   incident,
@@ -45,7 +46,7 @@ export function IncidentPopup({
             {incident.description && <p className="text-sm text-gray-600">{incident.description}</p>}
             <div className="flex items-center gap-2 text-sm text-gray-500"><MapPin className="w-4 h-4 text-red-500" />{incident.location?.address || 'Unknown'}</div>
             <div className="flex items-center gap-2 text-sm text-gray-500"><Clock className="w-4 h-4 text-blue-500" />{incident.createdAt ? new Date(incident.createdAt).toLocaleString() : 'Just now'}</div>
-            {incident.reportedBy?.name && <p className="text-xs text-gray-400">Reported by: {incident.reportedBy.name}</p>}
+            <ReportedByCard reportedBy={incident.reportedBy} fallbackPhone={incident.reporterPhone} />
           </div>
           {(incident.location?.lat !== undefined || Boolean(incident.location?.address)) && (
             <button onClick={openNav} className="w-full py-3 bg-orange-500 text-white rounded-xl font-bold text-sm flex items-center justify-center gap-2">

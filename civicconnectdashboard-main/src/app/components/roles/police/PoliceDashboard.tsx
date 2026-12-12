@@ -11,6 +11,7 @@ import { MapPage } from './MapPage';
 import { AlertsPage } from './AlertsPage';
 import { ProfilePage } from './ProfilePage';
 import { WorkProgressEditor, WorkProgressSummary } from '../../WorkProgressEditor';
+import { ReportedByCard } from '../../ReportedByCard';
 
 // ─── Incident Detail Modal ────────────────────────────────────────────────────
 function IncidentDetailModal({
@@ -101,6 +102,9 @@ function IncidentDetailModal({
                   <span className="text-xs">{incident.location.lat.toFixed(4)}, {incident.location.lng.toFixed(4)}</span>
                 </div>
               )}
+              <div className="pt-1">
+                <ReportedByCard reportedBy={incident.reportedBy} fallbackPhone={incident.reporterPhone} />
+              </div>
             </div>
           </div>
 
@@ -443,10 +447,13 @@ export function PoliceDashboard({ onLogout }: PoliceDashboardProps) {
                           {(inc.status || 'open').toUpperCase()}
                         </span>
                       </div>
-                      <p className="text-xs text-gray-500 flex items-center gap-1 truncate mb-2">
+                      <p className="text-xs text-gray-500 flex items-center gap-1 truncate mb-1">
                         <MapPin className="w-3 h-3 text-gray-400" />
                         {inc.location?.address || 'Incident Location'}
                       </p>
+                      <div className="mb-2">
+                        <ReportedByCard reportedBy={inc.reportedBy} fallbackPhone={inc.reporterPhone} compact />
+                      </div>
                       <div className="flex gap-2" onClick={e => e.stopPropagation()}>
                         <button
                           onClick={() => setSelectedIncident(inc)}
@@ -620,6 +627,7 @@ export function PoliceDashboard({ onLogout }: PoliceDashboardProps) {
                                 <span className="flex items-center gap-1"><MapPin className="w-3 h-3" />{inc.location?.address?.split(',')[0] || 'Unknown'}</span>
                                 <span className="flex items-center gap-1"><Clock className="w-3 h-3" />{inc.createdAt ? new Date(inc.createdAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}) : '?'}</span>
                               </div>
+                              <ReportedByCard reportedBy={inc.reportedBy} fallbackPhone={inc.reporterPhone} compact />
                             </div>
                           </div>
                           {!isSolved && (

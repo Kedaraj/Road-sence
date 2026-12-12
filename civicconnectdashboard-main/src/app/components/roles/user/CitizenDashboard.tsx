@@ -556,6 +556,7 @@ function ReportsScreen({ setTab }: { setTab: (t: MainTab) => void }) {
   const [selectedType, setSelectedType] = useState<string>("accident");
   const [ambulanceRequired, setAmbulanceRequired] = useState(false);
   const [title, setTitle] = useState("");
+  const [contactPhone, setContactPhone] = useState(() => api.getUser()?.phone || "");
   const [priority, setPriority] = useState("high");
   const [description, setDescription] = useState("");
   const [loading, setLoading] = useState(false);
@@ -669,11 +670,18 @@ function ReportsScreen({ setTab }: { setTab: (t: MainTab) => void }) {
         title: title.trim() || `${selectedCategory.label} — ${liveLocation.address.split(",")[0]}`,
         description: description.trim() || `${selectedCategory.label} reported by citizen at ${liveLocation.address}`,
         location: { lat: liveLocation.lat, lng: liveLocation.lng, address: liveLocation.address },
+        ...(contactPhone.trim() ? { reporterPhone: contactPhone.trim() } : {}),
         priority,
         images: imageBase64 ? [imageBase64] : [],
       };
 
       const res = await api.createIncident(payload);
+      if (contactPhone.trim()) {
+        const u = api.getUser();
+        if (u && !u.phone) {
+          api.setUser({ ...u, phone: contactPhone.trim() });
+        }
+      }
       setTicketId(res._id ? res._id.slice(-6).toUpperCase() : "CC-" + Math.floor(1000 + Math.random() * 9000));
       setSubmitted(true);
       if (selectedType === "accident") {
@@ -874,6 +882,16 @@ function ReportsScreen({ setTab }: { setTab: (t: MainTab) => void }) {
           );
         })}
       </div>
+
+      {/* Contact Number */}
+      <p className="text-[11px] font-black uppercase tracking-wider text-zinc-400 mb-2">Your Contact Number (For Authorities)</p>
+      <input
+        type="tel"
+        value={contactPhone}
+        onChange={(e) => setContactPhone(e.target.value)}
+        placeholder="Mobile number (shared with dispatched authority)"
+        className="w-full input-field px-4 py-3 text-[13px] text-black placeholder:text-zinc-400 outline-none mb-4 font-medium"
+      />
 
       {/* Notes / Details */}
       <div className="mb-6">

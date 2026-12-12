@@ -7,6 +7,7 @@ import 'leaflet/dist/leaflet.css';
 import { api, isAmbulanceDispatched, formatIssueType } from '../../../../api';
 import { ProfilePage } from './ProfilePage';
 import { IncidentPopup } from './IncidentPopup';
+import { ReportedByCard } from '../../ReportedByCard';
 
 function playAlert() { try { const c=new(window.AudioContext||(window as any).webkitAudioContext)(); const t=(f:number,s:number,d:number)=>{const o=c.createOscillator(),g=c.createGain();o.connect(g);g.connect(c.destination);o.frequency.value=f;o.type='sine';g.gain.setValueAtTime(0.25,c.currentTime+s);g.gain.exponentialRampToValueAtTime(0.01,c.currentTime+s+d);o.start(c.currentTime+s);o.stop(c.currentTime+s+d);}; t(800,0,0.15);t(1000,0.15,0.15);t(800,0.3,0.15);t(1000,0.45,0.3); } catch{} }
 
@@ -263,6 +264,7 @@ export function AdminDashboard({ onLogout }: AdminDashboardProps) {
                           </span>
                         )}
                       </div>
+                      <ReportedByCard reportedBy={inc.reportedBy} fallbackPhone={inc.reporterPhone} compact />
                     </div>
                   </div>
                   <div className="flex gap-2 mt-3 pt-2 border-t border-gray-100" onClick={e=>e.stopPropagation()}>
@@ -291,8 +293,9 @@ export function AdminDashboard({ onLogout }: AdminDashboardProps) {
                   </div>
                   <p className="text-xs text-gray-600">{c.description}</p>
                   <p className="text-[11px] text-gray-400">
-                    Category: {c.category} • {c.location?.address || 'No address'} {c.reportedBy?.name ? `• By ${c.reportedBy.name}` : ''}
+                    Category: {c.category} • {c.location?.address || 'No address'}
                   </p>
+                  <ReportedByCard reportedBy={c.reportedBy} compact />
                   {c.status !== 'resolved' && (
                     <div className="flex gap-2 pt-1">
                       <button onClick={() => updateComplaintStatus(c._id, 'in_progress')} className="flex-1 py-1.5 bg-blue-50 text-blue-700 rounded-lg text-xs font-bold">In Progress</button>

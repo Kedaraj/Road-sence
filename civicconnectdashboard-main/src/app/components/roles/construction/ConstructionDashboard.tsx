@@ -11,6 +11,7 @@ import 'leaflet/dist/leaflet.css';
 import { api, formatIssueType, openDirections } from '../../../../api';
 import { ProfilePage } from './ProfilePage';
 import { IncidentPopup } from './IncidentPopup';
+import { ReportedByCard } from '../../ReportedByCard';
 
 function playAlert() {
   try {
@@ -655,6 +656,7 @@ export function ConstructionDashboard({ onLogout }: ConstructionDashboardProps) 
                             {inc.description}
                           </p>
                         )}
+                        <ReportedByCard reportedBy={inc.reportedBy} fallbackPhone={inc.reporterPhone} compact />
                       </div>
                     </div>
 
@@ -838,6 +840,7 @@ export function ConstructionDashboard({ onLogout }: ConstructionDashboardProps) 
                   <div className="flex-1 min-w-0">
                     <h4 className="font-semibold text-black text-xs truncate">{inc.title || inc.type}</h4>
                     <p className="text-[11px] text-gray-500 truncate">{inc.location?.address?.split(',')[0] || 'Belagavi'}</p>
+                    <ReportedByCard reportedBy={inc.reportedBy} fallbackPhone={inc.reporterPhone} compact />
                   </div>
                   <span className="text-[10px] font-bold text-red-600 bg-red-50 px-2 py-0.5 rounded-full">
                     {inc.priority || 'HIGH'}

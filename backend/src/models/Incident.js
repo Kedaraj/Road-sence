@@ -38,6 +38,7 @@ const incidentSchema = new mongoose.Schema({
     address: { type: String },
   },
   reportedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  reporterPhone: { type: String, trim: true },
   assignedTo: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   images: [{ type: String }],
   tags: [{ type: String }],

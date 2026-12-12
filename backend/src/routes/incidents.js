@@ -40,13 +40,14 @@ router.get('/', auth, async (req, res) => {
     }
 
     const isAdmin = req.user.role === 'admin';
+    const isAuthority = ['admin', 'police', 'ambulance', 'construction'].includes(req.user.role);
     const maxLimit = isAdmin ? 500 : 200;
 
     const incidents = await Incident.find(filter)
       .sort({ createdAt: -1 })
       .limit(Math.min(Number(req.query.limit) || (isAdmin ? 500 : 100), maxLimit))
-      .populate('reportedBy', isAdmin ? 'name role email phone' : 'name role')
-      .populate('assignedTo', isAdmin ? 'name role email badge department' : 'name role');
+      .populate('reportedBy', isAuthority ? 'name role email phone' : 'name role')
+      .populate('assignedTo', isAuthority ? 'name role email badge department' : 'name role');
 
     res.json(incidents);
   } catch (err) {
@@ -58,10 +59,10 @@ router.get('/', auth, async (req, res) => {
 // GET /api/incidents/:id
 router.get('/:id', auth, async (req, res) => {
   try {
-    const isAdmin = req.user.role === 'admin';
+    const isAuthority = ['admin', 'police', 'ambulance', 'construction'].includes(req.user.role);
     const incident = await Incident.findById(req.params.id)
-      .populate('reportedBy', isAdmin ? 'name role email phone' : 'name role')
-      .populate('assignedTo', isAdmin ? 'name role email badge department' : 'name role');
+      .populate('reportedBy', isAuthority ? 'name role email phone' : 'name role')
+      .populate('assignedTo', isAuthority ? 'name role email badge department' : 'name role');
     if (!incident) return res.status(404).json({ message: 'Incident not found' });
     if (
       req.user.role === 'ambulance' &&
@@ -91,12 +92,23 @@ router.post('/', auth, async (req, res) => {
       ? (body.ambulanceRequired === true || body.ambulanceRequired === 'true' || hasAmbTag)
       : false;
 
+    const reporterPhone = body.reporterPhone ? String(body.reporterPhone).trim() : '';
     const incident = new Incident({
       ...body,
+      ...(reporterPhone ? { reporterPhone } : {}),
       ambulanceRequired,
       reportedBy: req.user.id,
     });
     await incident.save();
+
+    if (reporterPhone) {
+      try {
+        await User.findOneAndUpdate(
+          { _id: req.user.id, $or: [{ phone: { $exists: false } }, { phone: '' }, { phone: null }] },
+          { $set: { phone: reporterPhone } }
+        );
+      } catch (e) {}
+    }
 
     try {
       await incident.populate('reportedBy', 'name role email phone');

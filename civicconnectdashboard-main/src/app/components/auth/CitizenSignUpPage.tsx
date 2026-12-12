@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowLeft, Eye, EyeOff, Lock, Mail, Navigation, User, UserCheck } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, Lock, Mail, Navigation, Phone, User, UserCheck } from 'lucide-react';
 import { motion } from 'motion/react';
 import { api } from '../../../api';
 
@@ -15,6 +15,7 @@ export function CitizenSignUpPage({
   const [showPassword, setShowPassword] = useState(false);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -36,7 +37,9 @@ export function CitizenSignUpPage({
 
     setLoading(true);
     try {
-      const data = await api.register(name.trim(), email.trim(), password, 'user');
+      const data = await api.register(name.trim(), email.trim(), password, 'user', {
+        ...(phone.trim() ? { phone: phone.trim() } : {}),
+      });
       setSuccess('Citizen account created successfully! Logging you in...');
       setTimeout(() => onSuccess(data.role || 'user'), 700);
     } catch (err: any) {
@@ -119,6 +122,24 @@ export function CitizenSignUpPage({
                   onChange={(e) => setEmail(e.target.value)}
                   className="w-full bg-gray-50 border border-gray-200 rounded-2xl pl-12 pr-4 py-3.5 text-black placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-black"
                   placeholder="Enter your email address"
+                  required
+                />
+              </div>
+            </div>
+
+            {/* Mobile Number */}
+            <div>
+              <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">
+                Mobile Number
+              </label>
+              <div className="relative">
+                <Phone className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+                <input
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  className="w-full bg-gray-50 border border-gray-200 rounded-2xl pl-12 pr-4 py-3.5 text-black placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-black"
+                  placeholder="Enter your mobile number"
                   required
                 />
               </div>

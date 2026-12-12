@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { api, isConstructionOnlyIncident, openDirections } from '../../../../api';
+import { ReportedByCard } from '../../ReportedByCard';
 
 const BELAGAVI_POLICE_STATIONS = [
   { name: 'Belagavi Traffic Police HQ', location: 'Rani Chennamma Circle, Belagavi', lat: 15.8497, lng: 74.4977, type: 'hq' },
@@ -250,6 +251,7 @@ export function MapPage({ incidents: propIncidents, onSelectIncident, onResolve 
           </div>
           <div style="font-weight:700;font-size:13px;color:#111827;line-height:1.3;">${inc.title || inc.type}</div>
           <div style="font-size:11px;color:#4B5563;margin-top:4px;">📍 ${inc.location?.address || 'Belagavi'}</div>
+          ${inc.reportedBy?.name || inc.reportedBy?.email || inc.reportedBy?.phone || inc.reporterPhone ? `<div style="font-size:11px;color:#1D4ED8;margin-top:4px;background:#EFF6FF;padding:4px 6px;border-radius:6px;">👤 ${inc.reportedBy?.name || 'Citizen'}${inc.reporterPhone || inc.reportedBy?.phone ? ` • 📞 ${inc.reporterPhone || inc.reportedBy?.phone}` : ''}${inc.reportedBy?.email ? `<br/>✉️ ${inc.reportedBy.email}` : ''}</div>` : ''}
           ${inc.description ? `<div style="font-size:11px;color:#6B7280;margin-top:4px;background:#F9FAFB;padding:4px 6px;border-radius:6px;">${inc.description}</div>` : ''}
           <div style="margin-top:8px;display:flex;gap:4px;">
             <button data-lat="${lat}" data-lng="${lng}" data-address="${String(inc.location?.address || inc.title || 'Incident').replace(/"/g, '&quot;')}" onclick="window.dispatchEvent(new CustomEvent('cc:navigate',{detail:{lat:Number(this.dataset.lat),lng:Number(this.dataset.lng),address:this.dataset.address}}))" style="flex:1;background:#2563EB;color:#fff;border:none;border-radius:6px;padding:6px;font-size:11px;font-weight:700;cursor:pointer;">
@@ -579,6 +581,7 @@ export function MapPage({ incidents: propIncidents, onSelectIncident, onResolve 
                           {incident.description}
                         </p>
                       )}
+                      <ReportedByCard reportedBy={incident.reportedBy} fallbackPhone={incident.reporterPhone} compact />
                     </div>
                   </div>
 
